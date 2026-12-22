@@ -79,6 +79,8 @@ def rename_shown() -> int:
     for path in tracked("app", "index.html", "desktop_launcher.py"):
         if not path.endswith((".py", ".js", ".html", ".css", ".json", ".txt")):
             continue
+        if path == "app/static/artists.json":
+            continue  # its donations go to the original, so it names it
         text = read(path)
         held = KEEP.get(path, [])
         for i, line in enumerate(held):

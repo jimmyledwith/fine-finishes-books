@@ -153,7 +153,7 @@ jobs:
         shell: pwsh
         run: |
           cd packaging/windows
-          pyinstaller --noconfirm --clean FineFinishesBooks.spec
+          pyinstaller --noconfirm --clean SlowBooksPro.spec
 
       - name: Smoke test the frozen bundle
         timeout-minutes: 8
