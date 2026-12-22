@@ -1597,13 +1597,15 @@ def _with_uncommitted(totals: dict, extra: Decimal, before=Decimal("0")) -> dict
 
 
 def projected_with_budget(
-    db: Session, job_id: int, totals: dict, start_date=None, end_date=None
+    db: Session, job_id, totals: dict, start_date=None, end_date=None
 ) -> dict:
     """A contractor's job totals with projected final cost as the job's
     Overview reads it: actual + committed + the budget nothing has taken up
     yet (uncommitted_budget), and, on a run dated from a start, the cost
     posted before it. Budget vs Actual, its exports and the cost tree all
-    take it, so their Projected and Variance agree."""
+    take it, so their Projected and Variance agree. `job_id` may be a list
+    of jobs whose figures are read together."""
+    ids = list(job_id) if isinstance(job_id, (list, tuple)) else [job_id]
     before = Decimal("0")
     if start_date is not None:
         q = (
@@ -1615,14 +1617,18 @@ def projected_with_budget(
             .join(Transaction, TransactionLine.transaction_id == Transaction.id)
             .join(Account, TransactionLine.account_id == Account.id)
             .filter(
-                job_attribution() == job_id,
+                job_attribution().in_(ids),
                 Account.account_type.in_((AccountType.COGS, AccountType.EXPENSE)),
                 not_wip_entry(),
                 Transaction.date < start_date,
             )
         )
         before = _q(Decimal(str(q.scalar() or 0)))
-    return _with_uncommitted(totals, uncommitted_budget(db, job_id, end_date), before)
+    return _with_uncommitted(
+        totals,
+        sum((uncommitted_budget(db, j, end_date) for j in ids), Decimal("0")),
+        before,
+    )
 
 
 def budget_rows(
@@ -1990,6 +1996,7 @@ def job_cost_tree(
     job_id: int,
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
+    sub_jobs: bool = False,
 ) -> dict:
     """The whole drill-down in one call: cost types → code tree → lines,
     every level carrying budget / committed / actual / projected /
@@ -2008,7 +2015,12 @@ def job_cost_tree(
     no code and no type is `unassigned_revenue`, a row of its own. A
     contractor's revenue is also compared by section: `revenue_sections`
     puts each section's budgeted and actual revenue beside its budgeted and
-    actual cost, the billed markups spread over the sections."""
+    actual cost, the billed markups spread over the sections.
+
+    With `sub_jobs` the figures take in every job under this one."""
+    from app.services.jobs_service import with_sub_jobs
+
+    ids = with_sub_jobs(db, [job_id]) if sub_jobs else [job_id]
     construction = _is_construction(db)
     # a contractor's commitments read as of the end date, as Commitment
     # Status does; other companies keep today's open commitments
@@ -2027,7 +2039,7 @@ def job_cost_tree(
         .join(Transaction, TransactionLine.transaction_id == Transaction.id)
         .join(Account, TransactionLine.account_id == Account.id)
         .filter(
-            job_attribution() == job_id,
+            job_attribution().in_(ids),
             Account.account_type.in_(
                 (AccountType.INCOME, AccountType.COGS, AccountType.EXPENSE)
             ),
@@ -2045,11 +2057,11 @@ def job_cost_tree(
     # (amount − billed_amount), so the number stays "open PO value not yet
     # billed" as partial bills draw it down (#553); a contractor's as of the
     # end date.
-    commitments = commitment_lines(db, [job_id], end_date if dated else None)
+    commitments = commitment_lines(db, ids, end_date if dated else None)
     committed_rows = [
         (ln["cost_code_id"], ln["cost_type"], ln["remaining"]) for ln in commitments
     ]
-    budgets = budget_rows(db, [job_id], end_date if construction else None)
+    budgets = budget_rows(db, ids, end_date if construction else None)
 
     # Revenue by section (construction): the section a code rolls up to, or
     # None (Unassigned) for a line or budget with no code.
@@ -2301,16 +2313,18 @@ def job_cost_tree(
             strip(r)
     revenue_sections = None
     if construction:
-        _spread_markup_revenue(
-            db, job_id, budgets, sections, section_of, start_date, end_date
-        )
+        for one in ids:
+            own = [b for b in budgets if b.job_id == one]
+            _spread_markup_revenue(
+                db, one, own, sections, section_of, start_date, end_date
+            )
         revenue_sections = _revenue_sections(sections, code_by_id)
     totals = _finish(grand)
     # A contractor's projected final cost carries the budget nothing has taken
     # up yet, so a trade not bought reads as cost to come, not a saving. It is
     # the whole job's, so a tree dated from a start date adds the cost before.
     if construction:
-        totals = projected_with_budget(db, job_id, totals, start_date, end_date)
+        totals = projected_with_budget(db, ids, totals, start_date, end_date)
     # committed_total / billed_to_date ride alongside the committed (remaining)
     # figure, additive (#553): committed stays "not yet billed", while these
     # two carry the whole commitment and what has been billed against it.
@@ -2324,11 +2338,11 @@ def job_cost_tree(
     else:
         from app.services.jobs_service import commitment_figures
 
-        cf = commitment_figures(db, [job_id]).get(
-            job_id, {"committed_total": 0.0, "billed_to_date": 0.0}
-        )
-        totals["committed_total"] = cf["committed_total"]
-        totals["billed_to_date"] = cf["billed_to_date"]
+        figures = commitment_figures(db, ids).values()
+        for key in ("committed_total", "billed_to_date"):
+            totals[key] = float(
+                _q(sum((Decimal(str(f[key])) for f in figures), Decimal("0")))
+            )
     # Outside construction, committed_total and billed_to_date are
     # whole-commitment figures, not period-scoped like the actuals above. The
     # flag says so for a dated cost tree (#553); a contractor's tree reads
@@ -2573,7 +2587,7 @@ def budget_vs_actual_all_jobs(
     out = []
     for j in sorted(
         jobs,
-        key=lambda x: (x.customer.name.lower() if x.customer else "", x.name.lower()),
+        key=lambda x: (x.customer.name.lower() if x.customer else "", x.sort_key),
     ):
         f = bsum.get(j.id, _blank())
         p = prof.get(j.id, {})
@@ -2586,7 +2600,7 @@ def budget_vs_actual_all_jobs(
         fin.update(
             {
                 "job_id": j.id,
-                "job_name": j.name,
+                "job_name": j.path_name,
                 "customer_name": j.customer.name if j.customer else "",
                 "status": j.status,
                 "contract_amount": _contract_float(db, j, end_date, construction),

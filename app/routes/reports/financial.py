@@ -1512,7 +1512,7 @@ def account_transactions(
             job = db.get(Job, job_id)
             if job is None:
                 raise HTTPException(status_code=404, detail="Job not found")
-            job_name = job.name
+            job_name = job.path_name
     # An income or expense account runs from zero (#1635): no balance
     # brought forward, and the running total ends on the statement's figure,
     # as a P&L total's drill-down does.
@@ -1552,7 +1552,7 @@ def _job_words(db, job_id) -> Optional[str]:
     job = db.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    return job.name
+    return job.path_name
 
 
 def _account_set(
@@ -2223,7 +2223,11 @@ def profit_loss_by_job(
     customer narrows them to that customer's jobs.
     """
     from app.models.jobs import Job
-    from app.services.jobs_service import NO_JOB_LABEL, job_attribution
+    from app.services.jobs_service import (
+        NO_JOB_LABEL,
+        job_attribution,
+        with_sub_jobs,
+    )
 
     basis = cash_basis.resolve_basis(db, basis if isinstance(basis, str) else None)
     start_date, end_date = _period(db, start_date, end_date)
@@ -2232,12 +2236,18 @@ def profit_loss_by_job(
     chosen = _ids_param(job_ids, "job_ids")
     if chosen is not None:
         # 0 names the No job column (its key is None)
-        chosen = {None if k == 0 else k for k in chosen}
+        # and a job's column brings the columns of the jobs under it
+        chosen = {None} & {None if k == 0 else k for k in chosen} | set(
+            with_sub_jobs(db, sorted(k for k in chosen if k))
+        )
     t = terms_from_db(db)
-    jobs = db.query(Job).all()
+    jobs = sorted(
+        db.query(Job).all(),
+        key=lambda j: ((j.customer.name if j.customer else "").lower(), j.sort_key),
+    )
     meta = {
         j.id: {
-            "name": j.name,
+            "name": j.path_name,
             "inactive": not j.is_active,
             "customer_id": j.customer_id,
             "customer_name": j.customer.name if j.customer else "",
@@ -2402,7 +2412,7 @@ def job_profitability_report(
     in the period (income, costs and net all zero) for its unbilled cost
     alone. Voids are read as they stand today.
     """
-    from app.services.jobs_service import job_profitability
+    from app.services.jobs_service import job_profitability, profitability_tree
 
     basis = cash_basis.resolve_basis(db, basis if isinstance(basis, str) else None)
     if not start_date:
@@ -2420,6 +2430,8 @@ def job_profitability_report(
         "basis": basis,
         "basis_note": cash_basis.receivable_note(db, end_date, basis),
         "jobs": rows,
+        # the same rows as an outline, when jobs have jobs under them
+        "tree": profitability_tree(db, rows),
         "total_income": sum(r["income"] for r in rows),
         "total_costs": sum(r["total_costs"] for r in rows),
         "total_net_income": sum(r["net_income"] for r in rows),

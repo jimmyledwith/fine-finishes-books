@@ -465,7 +465,8 @@ def line_scope(db: Session, class_id: int | None = None, job_id: int | None = No
     """The SQL test for a posted line in the class and job asked for, or
     None for every line: the line's own class, else its transaction's, else
     Uncategorized, as P&L by Class groups them (#213); the line's own job,
-    else its transaction's, 0 meaning the lines with no job (#242). The
+    else its transaction's, a job counting the jobs under it and 0 meaning
+    the lines with no job (#242). The
     drill-down and the P&L Detail (#477) scope their lines with it, so the
     two and the statements they open from count the same lines."""
     test = None
@@ -477,10 +478,12 @@ def line_scope(db: Session, class_id: int | None = None, job_id: int | None = No
 
         test = class_attribution(find_uncategorized_class_id(db)) == class_id
     if job_id is not None:
-        from app.services.jobs_service import job_attribution
+        from app.services.jobs_service import job_attribution, with_sub_jobs
 
         in_job = (
-            job_attribution().is_(None) if job_id == 0 else job_attribution() == job_id
+            job_attribution().is_(None)
+            if job_id == 0
+            else job_attribution().in_(with_sub_jobs(db, [job_id]))
         )
         test = in_job if test is None else and_(test, in_job)
     return test

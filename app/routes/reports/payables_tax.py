@@ -482,7 +482,7 @@ def _use_tax_section(db: Session, start_date, end_date, basis: str = "accrual"):
                 "bill_id": bill.id if bill else None,
                 "bill_number": bill.bill_number if bill else None,
                 "vendor_name": bill.vendor.name if bill and bill.vendor else "",
-                "job_name": job.name if job else "",
+                "job_name": job.path_name if job else "",
                 "description": re.sub(r" \([\d.]+%\)$", "", tl.description or ""),
                 "rate": _booked_use_tax_rate(tl.description),
                 "amount": float(

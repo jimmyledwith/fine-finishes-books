@@ -50,8 +50,18 @@ const ItemQuickAdd = {
 
     // What a picker shows for an item: its code first, when it has one, so
     // the type-ahead finds "2x6-16" as well as "2x6x16 SPF".
+    // An item under another is named with it, "Interior › Walls".
     label(item) {
-        return item.code ? `${item.code} — ${item.name}` : item.name;
+        const name = item.path_name || item.name;
+        return item.code ? `${item.code} — ${name}` : name;
+    },
+
+    // What an item's <option> tells the type-ahead list (combobox.js), so
+    // the open list indents it under the item it is under, by its own name.
+    nest(item) {
+        if (!item.depth) return '';
+        const own = item.code ? `${item.code} — ${item.name}` : item.name;
+        return ` data-nest="${item.depth}" data-own="${escapeHtml(own)}" data-path="${escapeHtml(ItemQuickAdd.label(item))}"`;
     },
 
     // The items a document's own lines hold that its picker's list does not
@@ -79,7 +89,7 @@ const ItemQuickAdd = {
     options(items, selectedId = null) {
         const picked = selectedId === null || selectedId === undefined || selectedId === '' ? null : String(selectedId);
         const opts = (items || []).map(i =>
-            `<option value="${i.id}"${picked === String(i.id) ? ' selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
+            `<option value="${i.id}"${ItemQuickAdd.nest(i)}${picked === String(i.id) ? ' selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         const add = ItemQuickAdd.canAdd() ? `<option value="${ItemQuickAdd.NEW}" data-explicit>+ Add item</option>` : '';
         let own = '';
         if (picked !== null && /^\d+$/.test(picked) && !(items || []).some(i => String(i.id) === picked)) {
@@ -149,6 +159,7 @@ const ItemQuickAdd = {
                 <input class="iqa-name" placeholder="Name *" aria-label="Item name" aria-required="true" maxlength="200" style="width:100%; margin-bottom:4px;">
                 <input class="iqa-code" placeholder="Code" aria-label="Item code" maxlength="50" style="width:100%; margin-bottom:4px;">
                 <select class="iqa-type" aria-label="Item type" data-no-search style="width:100%; margin-bottom:4px;">${types}</select>
+                ${ItemQuickAdd.underOptions(items) ? `<select class="iqa-under" aria-label="Goes under" data-no-search style="width:100%; margin-bottom:4px;">${ItemQuickAdd.underOptions(items)}</select>` : ''}
                 ${money}
                 ${account}
                 <div style="display:flex; gap:6px;">
@@ -161,6 +172,8 @@ const ItemQuickAdd = {
         box.querySelector('.iqa-save').addEventListener('click', save);
         box.querySelector('.iqa-cancel').addEventListener('click', () => ItemQuickAdd.cancel(selectEl));
         box.querySelector('.iqa-type').addEventListener('change', () => ItemQuickAdd._typeChanged(box));
+        const under = box.querySelector('.iqa-under');
+        if (under) under.addEventListener('change', () => ItemQuickAdd.followType(under, box.querySelector('.iqa-type')));
         const stock = box.querySelector('.iqa-stock');
         if (stock) stock.addEventListener('change', () => ItemQuickAdd._typeChanged(box));
         // Enter saves the item, not the document; Escape closes this form,
@@ -172,6 +185,26 @@ const ItemQuickAdd = {
         ItemQuickAdd._typeChanged(box);
         box.querySelector('.iqa-name').focus();
         ItemQuickAdd._loadAccounts(box);
+    },
+
+    MAX_DEPTH: 5,   // as the server allows (MAX_ITEM_DEPTH)
+
+    // The items one can go under, "" when there are none.
+    underOptions(items, selectedId = null, notUnder = []) {
+        const can = (items || []).filter(i => (i.depth || 1) < ItemQuickAdd.MAX_DEPTH && !notUnder.includes(i.id));
+        if (!can.length) return '';
+        return '<option value="">Not under another item</option>' + can.map(i =>
+            `<option value="${i.id}"${ItemQuickAdd.nest(i)} data-type="${escapeHtml(i.item_type || '')}"${String(i.id) === String(selectedId || '') ? ' selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
+    },
+
+    // An item is of the type of the one it goes under.
+    followType(underSel, typeSel) {
+        const type = underSel && underSel.value ? underSel.selectedOptions[0].dataset.type : '';
+        if (type && typeSel.value !== type) {
+            typeSel.value = type;
+            typeSel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        typeSel.disabled = !!type;
     },
 
     _purchase(box) { return box.dataset.side === 'purchase'; },
@@ -245,6 +278,8 @@ const ItemQuickAdd = {
             code: box.querySelector('.iqa-code').value.trim() || null,
             item_type: box.querySelector('.iqa-type').value,
         };
+        const under = box.querySelector('.iqa-under');
+        if (under && under.value) data.parent_item_id = Number(under.value);
         if (ItemQuickAdd._purchase(box)) {
             // what it costs, and where buying it is recorded: the item's
             // cost of goods account; a stock item's purchases go to
@@ -265,11 +300,11 @@ const ItemQuickAdd = {
             toast(err.message, 'error');
             return null;
         }
-        if (items && !items.some(i => i.id === item.id)) items.push(item);
+        if (items && !items.some(i => i.id === item.id)) { items.push(item); items.sort((a, b) => Outline.compare(a, b)); }
         // This line gets the item picked; the other lines get it to choose,
         // their own choice untouched.
         const tbody = selectEl.closest('tbody');
-        const option = `<option value="${item.id}">${escapeHtml(ItemQuickAdd.label(item))}</option>`;
+        const option = `<option value="${item.id}"${ItemQuickAdd.nest(item)}>${escapeHtml(ItemQuickAdd.label(item))}</option>`;
         (tbody ? [...tbody.querySelectorAll('select.line-item')] : []).forEach(s => {
             if (s !== selectEl && !s.querySelector(`option[value="${item.id}"]`)) s.insertAdjacentHTML('beforeend', option);
         });

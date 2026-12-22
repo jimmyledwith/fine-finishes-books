@@ -144,11 +144,11 @@ def settings_json(db: Session, job: Job) -> dict:
     start = job.start_date or date.today()
     return {
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "job_full_name": job.full_name,
         "marked": cj is not None,
         "required": bool(cj.required) if cj else False,
-        "project_name": (cj.project_name if cj else None) or job.name,
+        "project_name": (cj.project_name if cj else None) or job.path_name,
         "project_location": (cj.project_location if cj else None)
         or (job.site_address or ""),
         "project_number": (cj.project_number if cj else None) or (job.job_number or ""),
@@ -211,12 +211,12 @@ def _check_week(cj: CertifiedPayrollJob, we: date, job: Job) -> int:
     days = (we - first).days
     if days < 0:
         raise ReportProblem(
-            f"{job.name}'s first certified payroll week ends "
+            f"{job.path_name}'s first certified payroll week ends "
             f"{first.strftime('%m/%d/%Y')}: choose that week or a later one."
         )
     if days % 7:
         raise ReportProblem(
-            f"{job.name}'s pay weeks end on a {first.strftime('%A')}: "
+            f"{job.path_name}'s pay weeks end on a {first.strftime('%A')}: "
             f"{we.strftime('%m/%d/%Y')} is a {we.strftime('%A')}."
         )
     return days // 7
@@ -417,7 +417,7 @@ def build(db: Session, job_id: int, week_ending) -> dict:
     cj = settings_row(db, job.id)
     if cj is None:
         raise ReportProblem(
-            f"{job.name} is not marked for certified payroll. Mark it first: "
+            f"{job.path_name} is not marked for certified payroll. Mark it first: "
             "Certified Payroll, Mark a Job."
         )
     we = parse_week(week_ending)
@@ -587,7 +587,7 @@ def build(db: Session, job_id: int, week_ending) -> dict:
     report = {
         "job": job,
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "settings": settings_json(db, job),
         "determination_name": det.name if det else None,
         "week_ending": we,

@@ -35,6 +35,7 @@ const JobsPage = {
     // address (hide_zero=1) and on the Save PDF / Save CSV links.
     _hideZero: false,
     _tree: null,
+    MAX_DEPTH: 5,            // levels under a customer (models/jobs.py)
     _open: new Set(),        // expanded node keys
     _showLines: new Set(),   // nodes with their line list open
 
@@ -108,71 +109,132 @@ const JobsPage = {
         if (el) el.innerHTML = JobsPage._tableHtml();
     },
 
+    // Which jobs the filters pick. A job picked brings the jobs above it
+    // (`context`), so it is always read where it sits.
     _visible() {
         const f = JobsPage._filter;
         const q = (f.q || '').toLowerCase();
-        return JobsPage._jobs.filter(j => {
+        const byId = new Map(JobsPage._jobs.map(j => [j.id, j]));
+        const picked = new Set(JobsPage._jobs.filter(j => {
             // Show: Active / Inactive / All (#210); Status is the job's own
             if (!ActiveLists.shows('jobs', j)) return false;
             if (f.status && j.status !== f.status) return false;
             if (f.customer_id && String(j.customer_id) !== String(f.customer_id)) return false;
-            if (q && !(`${j.customer_name} ${j.name} ${j.job_number || ''}`.toLowerCase().includes(q))) return false;
+            if (q && !(`${j.customer_name} ${j.path_name || j.name} ${j.job_number || ''}`.toLowerCase().includes(q))) return false;
             return true;
-        });
+        }).map(j => j.id));
+        const context = new Set();
+        for (const id of picked) {
+            for (let up = byId.get(byId.get(id).parent_job_id); up && !context.has(up.id); up = byId.get(up.parent_job_id)) {
+                if (!picked.has(up.id)) context.add(up.id);
+            }
+        }
+        return { rows: JobsPage._jobs.filter(j => picked.has(j.id) || context.has(j.id)), picked, context };
     },
 
+    // ---- jobs under jobs ------------------------------------------------------
+    _closed: new Set(),   // jobs whose sub-jobs are folded away, this session
+
+    toggleBranch(id) {
+        if (JobsPage._closed.has(id)) JobsPage._closed.delete(id);
+        else JobsPage._closed.add(id);
+        const el = $('#jobs-table');
+        if (el) el.innerHTML = JobsPage._tableHtml();
+        const btn = document.querySelector(`[data-branch="${id}"]`);
+        if (btn) btn.focus();
+    },
+
+    _under(id, jobs = JobsPage._jobs) {
+        const out = [];
+        const walk = (pid) => jobs.filter(j => j.parent_job_id === pid).forEach(j => { out.push(j); walk(j.id); });
+        walk(id);
+        return out;
+    },
+
+    confirmInactive(id) {
+        const n = JobsPage._under(id).filter(j => j.is_active).length;
+        return !n || confirm(Terms.text(`${n === 1 ? 'The job under it goes' : `The ${n} jobs under it go`} inactive too. Go ahead?`));
+    },
+
+    SUMMED: ['revised', 'committed', 'actual', 'projected', 'variance', 'act_revenue'],
+    _sum(jobs) {
+        const t = Object.fromEntries(JobsPage.SUMMED.map(k => [k, 0]));
+        for (const j of jobs) {
+            const b = JobsPage._bva[j.id] || {};
+            for (const k of JobsPage.SUMMED) t[k] += (b[k] || 0);
+        }
+        t.pct_used = t.revised ? t.projected / t.revised * 100 : null;
+        return t;
+    },
+    _figureCells(b) {
+        return `<td class="amount">${JobsPage.money(b.revised)}</td>
+                <td class="amount">${JobsPage.money(b.committed)}</td>
+                <td class="amount">${JobsPage.money(b.actual)}</td>
+                <td class="amount">${JobsPage.money(b.projected)}</td>
+                <td class="amount" style="font-weight:700; ${JobsPage.varColor(b)}">${JobsPage.money(b.variance)}</td>
+                <td class="amount">${JobsPage.pct(b.pct_used)}</td>
+                <td class="amount">${JobsPage.money(b.act_revenue)}</td>`;
+    },
+
+    // The list is an outline: the customer, and under it each job indented
+    // under the job it belongs to, by its own name alone. A job with jobs
+    // under it shows what it and they add up to.
     _tableHtml() {
-        const jobs = JobsPage._visible();
+        const { rows: jobs, picked } = JobsPage._visible();
         if (jobs.length === 0) {
             return `<div class="empty-state">
                 <p>${Terms.text(JobsPage._jobs.length ? 'No jobs match.' : 'No jobs yet. A job is a customer\'s project — every invoice, bill, expense, time entry and job cost can be tagged to one.')}</p>
                 ${JobsPage._jobs.length ? '' : '<button class="btn btn-primary" onclick="JobsPage.showForm()" style="margin-top:10px;">+ ' + Terms.text('Create your first job') + '</button>'}
             </div>`;
         }
+        const byId = new Map(jobs.map(j => [j.id, j]));
+        const folded = (j) => {
+            for (let up = byId.get(j.parent_job_id); up; up = byId.get(up.parent_job_id)) if (JobsPage._closed.has(up.id)) return true;
+            return false;
+        };
+        // figures are of what the filters show, so every level adds up
+        const counted = jobs.filter(j => picked.has(j.id));
+        const total = JobsPage._sum(counted);
         // the totals are the whole list's under the filters, every page
-        const foot = view => {
-            const t = { revised: 0, committed: 0, actual: 0, projected: 0, variance: 0, act_revenue: 0 };
-            for (const j of view.rows) {
-                const b = JobsPage._bva[j.id] || {};
-                for (const k of Object.keys(t)) t[k] += (b[k] || 0);
-            }
-            return `<tfoot><tr style="font-weight:700; background:var(--gray-50);">
-                <td colspan="3">Total (${view.rows.length})</td>
-                <td class="amount">${JobsPage.money(t.revised)}</td>
-                <td class="amount">${JobsPage.money(t.committed)}</td>
-                <td class="amount">${JobsPage.money(t.actual)}</td>
-                <td class="amount">${JobsPage.money(t.projected)}</td>
-                <td class="amount">${JobsPage.money(t.variance)}</td>
-                <td></td>
-                <td class="amount">${JobsPage.money(t.act_revenue)}</td>
+        const foot = () => `<tfoot><tr style="font-weight:700; background:var(--gray-50);">
+                <td colspan="2">Total (${counted.length})</td>
+                ${JobsPage._figureCells({ ...total, pct_used: undefined }).replace('—', '')}
                 <td></td>
             </tr></tfoot>`;
-        };
         return listViewHtml({
             id: 'jobs-list',
-            columns: [T('Customer'), T('Job'), 'Status',
+            columns: [`${T('Customer')} / ${T('Job')}`, 'Status',
                 { label: 'Budget', cls: 'amount', title: 'Original budget + changes' },
                 { label: 'Committed', cls: 'amount', title: 'Open purchase orders not yet billed' },
                 { label: 'Actual', cls: 'amount', title: Terms.text('Posted job-to-date cost') },
                 { label: 'Projected', cls: 'amount', title: 'Actual + committed' },
                 { label: 'Variance', cls: 'amount', title: 'Budget − projected (positive = under)' },
                 { label: '% Used', cls: 'amount' }, { label: 'Revenue', cls: 'amount' }, 'Actions'],
-            items: jobs,
+            items: jobs.filter(j => !folded(j)),
             foot,
-            row: j => {
-                const b = JobsPage._bva[j.id] || {};
-                return `<tr class="clickable" data-id="${Number(j.id)}" onclick="App.navigate('#/jobs/${j.id}')">
-                <td>${escapeHtml(j.customer_name)}</td>
-                <td><strong>${escapeHtml(j.name)}</strong>${j.job_number ? ` <span style="color:var(--gray-500); font-size:11px;">#${escapeHtml(j.job_number)}</span>` : ''}</td>
+            // a customer's name heads its jobs, on each page they are on
+            row: (j, i, page) => {
+            const below = JobsPage._under(j.id, jobs);
+            const b = below.length
+                ? JobsPage._sum([j, ...below].filter(x => picked.has(x.id)))
+                : (JobsPage._bva[j.id] || {});
+            const open = !JobsPage._closed.has(j.id);
+            const depth = j.depth || 1;
+            const fold = below.length
+                ? `<button type="button" class="btn-link job-fold" data-branch="${j.id}" aria-expanded="${open}" aria-label="${escapeHtml(`${open ? 'Hide' : 'Show'} what is under ${j.name}`)}"
+                    style="background:none;border:0;padding:0;width:16px;cursor:pointer;color:var(--text-muted)" onclick="event.stopPropagation(); JobsPage.toggleBranch(${j.id})">${open ? '&#9662;' : '&#9656;'}</button>`
+                : '<span style="display:inline-block;width:16px"></span>';
+            let head = '';
+            if (!i || page[i - 1].customer_id !== j.customer_id) {
+                head = `<tr class="job-customer"><td colspan="9" style="font-weight:700; background:var(--gray-50);">${escapeHtml(j.customer_name)}</td>
+                    <td class="actions" style="background:var(--gray-50);"><button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.showForm(null, ${j.customer_id})" aria-label="${escapeHtml(`New ${T('job')} for ${j.customer_name}`)}">+ ${T('Job')}</button></td></tr>`;
+            }
+            return `${head}<tr class="clickable" data-id="${Number(j.id)}" onclick="App.navigate('#/jobs/${j.id}')">
+                <td data-depth="${depth}" style="padding-left:${10 + 22 * (depth - 1)}px; white-space:nowrap;${picked.has(j.id) ? '' : ' opacity:.6;'}">${fold}<span${below.length || depth === 1 ? ' style="font-weight:700"' : ''}>${escapeHtml(j.name)}</span>${j.job_number ? ` <span style="color:var(--gray-500); font-size:11px;">#${escapeHtml(j.job_number)}</span>` : ''}</td>
                 <td><span class="badge">${escapeHtml(JobsPage.STATUS_LABELS[j.status] || j.status)}</span>${j.is_active ? '' : ' <span style="color:var(--gray-500); font-size:11px;">inactive</span>'}</td>
-                <td class="amount">${JobsPage.money(b.revised)}</td>
-                <td class="amount">${JobsPage.money(b.committed)}</td>
-                <td class="amount">${JobsPage.money(b.actual)}</td>
-                <td class="amount">${JobsPage.money(b.projected)}</td>
-                <td class="amount" style="font-weight:700; ${JobsPage.varColor(b)}">${JobsPage.money(b.variance)}</td>
-                <td class="amount">${JobsPage.pct(b.pct_used)}</td>
-                <td class="amount">${JobsPage.money(b.act_revenue)}</td>
-                <td class="actions"><button class="btn btn-sm btn-secondary" onclick="event.stopPropagation(); JobsPage.showForm(${j.id})">Edit</button>
+                ${JobsPage._figureCells(b)}
+                <td class="actions" style="white-space:nowrap;">${depth < JobsPage.MAX_DEPTH ? `<button class="btn btn-sm btn-secondary" data-write onclick="event.stopPropagation(); JobsPage.showForm(null, ${j.customer_id}, ${j.id})" aria-label="${escapeHtml(`New ${T('job')} under ${j.name}`)}" title="${escapeHtml(`Add a ${T('job')} under ${j.name}`)}">+ Under</button>` : ''}
+                    <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation(); JobsPage.showForm(${j.id})">Edit</button>
                     ${ActiveLists.buttonHtml('jobs', j)}</td>
             </tr>`;
             },
@@ -226,6 +288,8 @@ const JobsPage = {
         // Bill job costs (#1206): how many billable costs wait for an
         // invoice; a failed count leaves the button off, never the page
         const waiting = await API.get(`/jobs/${id}/unbilled-costs`).then(d => d.count || 0).catch(() => 0);
+        // the jobs above and under it, for the way up and the list under it
+        JobsPage._jobs = await API.get('/jobs?include_inactive=true').catch(() => JobsPage._jobs);
         // a date the address carried that was refused is not kept on the
         // bar (NEW-35 review): the address reads the period in use
         // (?tab= is used once and taken off, so a reload or Back after
@@ -237,7 +301,7 @@ const JobsPage = {
         return `
             <div class="page-header">
                 <div>
-                    <div style="font-size:11px;"><a href="#/jobs">${T('Jobs')}</a> › ${escapeHtml(job.customer_name)}${back ? ` <span style="margin-left:8px;">${back}</span>` : ''}</div>
+                    <div style="font-size:11px;"><a href="#/jobs">${T('Jobs')}</a> › ${escapeHtml(job.customer_name)}${JobsPage._crumbs(job)}${back ? ` <span style="margin-left:8px;">${back}</span>` : ''}</div>
                     <h2 style="margin:2px 0 0 0;">${escapeHtml(job.name)}
                         <span class="badge" style="font-size:11px; vertical-align:middle;">${escapeHtml(JobsPage.STATUS_LABELS[job.status] || job.status)}</span>
                         ${job.is_active ? '' : '<span style="font-size:11px;color:var(--text-danger);">inactive</span>'}
@@ -245,7 +309,7 @@ const JobsPage = {
                     </h2>
                 </div>
                 <div>
-                    <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
+                    <button class="btn btn-secondary" data-write onclick="InvoicesPage.showForm(null, ${job.customer_id}${Terms.isNonprofit() || (job.depth || 1) > 1 || JobsPage._under(job.id).length ? `, {jobId: ${job.id}}` : ''})">${Terms.isNonprofit() ? 'New Pledge or Invoice' : T('New Invoice')}</button>
                     ${waiting ? `<button class="btn btn-secondary" data-write title="${escapeHtml(Terms.isNonprofit() ? 'Open a new invoice for this grant with its billable costs ready to add' : Terms.text('Open a new invoice for this job with its billable costs ready to add'))}" onclick="InvoicesPage.showForm(null,${job.customer_id},{jobId:${job.id},openJobCosts:true})">${escapeHtml(Terms.text(`Bill job costs (${waiting})`))}</button>` : ''}
                     <button class="btn btn-secondary" data-write onclick="JobCostsPage.showForm(null, ${job.id})">${T('Job')} Cost Entry</button>
                     ${typeof CertifiedPayrollPage !== 'undefined' ? CertifiedPayrollPage.jobButtonHtml(job) : ''}
@@ -263,6 +327,42 @@ const JobsPage = {
             </div>
             <div id="job-tab-body">${await JobsPage.tabHtml()}</div>
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('job', job.id)}`;
+    },
+
+    // The jobs above this one, each a link.
+    _crumbs(job) {
+        const up = [];
+        const byId = new Map(JobsPage._jobs.map(j => [j.id, j]));
+        for (let j = byId.get(job.parent_job_id); j; j = byId.get(j.parent_job_id)) up.unshift(j);
+        return up.map(j => ` › <a href="#/jobs/${j.id}">${escapeHtml(j.name)}</a>`).join('');
+    },
+
+    // Overview: the jobs under this one, indented, and what each cost and
+    // billed job to date.
+    async _underHtml(job) {
+        const below = JobsPage._under(job.id);
+        const canAdd = (job.depth || 1) < JobsPage.MAX_DEPTH;
+        if (!below.length) {
+            return canAdd ? `<div style="margin-bottom:14px"><button class="btn btn-sm btn-secondary" data-write onclick="JobsPage.showForm(null, ${job.customer_id}, ${job.id})">+ ${T('Job')} under this one</button></div>` : '';
+        }
+        const bva = await API.get(`/jobs/budget-vs-actual?include_inactive=true&customer_id=${job.customer_id}`).catch(() => []);
+        JobsPage._bva = Object.fromEntries(bva.map(r => [r.job_id, r]));
+        const cells = f => `<td class="amount">${JobsPage.money(f.revised)}</td><td class="amount">${JobsPage.money(f.actual)}</td><td class="amount">${JobsPage.money(f.act_revenue)}</td>`;
+        const rows = below.map(j => {
+            const more = JobsPage._under(j.id);
+            return `<tr class="clickable" onclick="App.navigate('#/jobs/${j.id}')">
+                <td style="padding-left:${8 + 20 * (j.depth - job.depth - 1)}px"><a href="#/jobs/${j.id}">${escapeHtml(j.name)}</a>${j.is_active ? '' : ' <span style="color:var(--text-muted)">(inactive)</span>'}</td>
+                ${cells(JobsPage._sum([j, ...more]))}</tr>`;
+        }).join('');
+        return `<div style="margin-bottom:16px" id="jobs-under">
+            <h4 style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0 0 4px 0">${T('Jobs')} under this one
+                ${canAdd ? `<button class="btn btn-sm btn-secondary" data-write style="margin-left:8px" onclick="JobsPage.showForm(null, ${job.customer_id}, ${job.id})">+ ${T('Job')}</button>` : ''}</h4>
+            <div class="table-container"><table class="data-table" style="font-size:12px">
+                <thead><tr><th scope="col">${T('Job')}</th><th scope="col" class="amount">Budget</th><th scope="col" class="amount">Actual cost</th><th scope="col" class="amount">Revenue</th></tr></thead>
+                <tbody>${rows}
+                <tr><td><em>${escapeHtml(job.name)} itself</em></td>${cells(JobsPage._sum([job]))}</tr></tbody>
+                <tfoot><tr style="font-weight:700"><td>Total ${escapeHtml(job.name)}</td>${cells(JobsPage._sum([job, ...below]))}</tr></tfoot>
+            </table></div></div>`;
     },
 
     // A tab opened from another reads the job and its figures again: an
@@ -444,6 +544,7 @@ const JobsPage = {
                 ${construction ? tile('Retainage owed to me', formatCurrency(ret.receivable.outstanding), 'Held by the owner on this job (account 1150), not yet released. Opens the Retainage report.') : ''}
                 ${construction ? tile('Retainage I owe', formatCurrency(ret.payable.outstanding), 'Held from subs on this job (account 2050), not yet released. Opens the Retainage report.') : ''}
             </div>
+            ${await JobsPage._underHtml(job)}
             <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;align-items:start;">
                 <div>
                     <h4 style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:0 0 4px 0">By cost type — click a row to drill down</h4>
@@ -2272,7 +2373,7 @@ const JobsPage = {
             <td>${escapeHtml(l.date)}</td>
             <td>${escapeHtml(JobsPage.sourceLabel(l.source_type, l.doc_label))}${l.reference ? ` ${escapeHtml(l.reference)}` : ''}</td>
             <td>${escapeHtml(l.account_name)}</td>
-            <td>${escapeHtml(l.description || '')}</td>
+            <td>${l.sub_job ? `<span class="badge">${escapeHtml(l.sub_job)}</span> ` : ''}${escapeHtml(l.description || '')}</td>
             <td class="amount">${l.kind === 'income' ? formatCurrency(l.amount) : ''}</td>
             <td class="amount">${l.kind === 'cost' ? formatCurrency(l.amount) : ''}</td>
         </tr>`).join('');
@@ -2315,12 +2416,13 @@ const JobsPage = {
     // =====================================================================
     // Create / edit
     // =====================================================================
-    async showForm(id = null, customerId = null) {
-        let job = { customer_id: customerId || '', name: '', job_number: '', status: 'in_progress', job_type: '',
+    async showForm(id = null, customerId = null, parentId = null) {
+        let job = { customer_id: customerId || '', parent_job_id: parentId || null, name: '', job_number: '', status: 'in_progress', job_type: '',
             description: '', site_address: '', start_date: '', projected_end_date: '', end_date: '',
             contract_amount: '', notes: '', is_active: true };
         if (id) { try { job = await API.get(`/jobs/${id}`); } catch (err) { toast(err.message, 'error'); return; } }
         const customers = await JobsPage._pickerCustomers(job);
+        JobsPage._formJobs = await API.get('/jobs?include_inactive=true').catch(() => []);
         const custOpts = customers.map(c => `<option value="${c.id}" ${String(job.customer_id) === String(c.id) ? 'selected' : ''}>${escapeHtml(customerLabel(c))}</option>`).join('');
         const statusOpts = Object.entries(JobsPage.STATUS_LABELS)
             .map(([k, v]) => `<option value="${k}" ${job.status === k ? 'selected' : ''}>${v}</option>`).join('');
@@ -2328,9 +2430,11 @@ const JobsPage = {
             <form id="job-form" onsubmit="JobsPage.save(event, ${id})" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group"><label>${T('Customer')} *</label>
-                        <select name="customer_id" required><option value="">Select...</option>${custOpts}</select></div>
+                        <select name="customer_id" id="job-form-customer" required onchange="JobsPage.fillParents(this.form, ${id || 'null'})"><option value="">Select...</option>${custOpts}</select></div>
+                    <div class="form-group"><label>Goes under</label>
+                        <select name="parent_job_id" data-search data-customer-select="job-form-customer" title="${Terms.text('Put this job under another of the customer’s jobs, such as an area under its address')}">${JobsPage.parentOptions(job.customer_id, id, job.parent_job_id)}</select></div>
                     <div class="form-group"><label>${T('Job')} name *</label>
-                        <input name="name" required maxlength="200" value="${escapeHtml(job.name)}" placeholder="${Terms.isNonprofit() ? 'After-school literacy program' : 'Kitchen remodel'}"></div>
+                        <input name="name" required maxlength="200" value="${escapeHtml(job.name)}" placeholder="${job.parent_job_id ? 'Exterior' : Terms.isNonprofit() ? 'After-school literacy program' : 'Kitchen remodel'}"></div>
                     <div class="form-group"><label>${T('Job')} #</label>
                         <input name="job_number" maxlength="50" value="${escapeHtml(job.job_number || '')}"></div>
                     <div class="form-group"><label>Status</label>
@@ -2362,6 +2466,23 @@ const JobsPage = {
                 </div>
             </form>`;
         openModal(id ? `Edit ${T('Job')}` : `New ${T('Job')}`, html);
+    },
+
+    // What a job can go under: the customer, or one of the customer's jobs
+    // that is not itself or under it, and has room for a level more.
+    parentOptions(customerId, id, chosen) {
+        const jobs = JobsPage._formJobs || [];
+        const mine = id ? new Set([id, ...JobsPage._under(id, jobs).map(j => j.id)]) : new Set();
+        const own = jobs.find(j => j.id === id);
+        const levels = own ? Math.max(...jobs.filter(j => mine.has(j.id)).map(j => j.depth)) - own.depth + 1 : 1;
+        const fits = jobs.filter(j => String(j.customer_id) === String(customerId || '') && !mine.has(j.id)
+            && (j.is_active || j.id === chosen) && j.depth + levels <= JobsPage.MAX_DEPTH);
+        return `<option value="" data-choice>${T('Customer')} (top level)</option>` + fits.map(j =>
+            `<option value="${j.id}" data-customer="${j.customer_id}"${JobPicker.nest(j)}${j.id === chosen ? ' selected' : ''}>${escapeHtml(j.path_name)}</option>`).join('');
+    },
+
+    fillParents(form, id) {
+        form.parent_job_id.innerHTML = JobsPage.parentOptions(form.customer_id.value, id, null);
     },
 
     // "Sales tax: charged / exempt" (#864). Exempt needs the job's own
@@ -2461,6 +2582,7 @@ const JobsPage = {
         const val = n => form[n] ? (form[n].value || null) : null;
         const data = {
             customer_id: parseInt(form.customer_id.value),
+            parent_job_id: form.parent_job_id && form.parent_job_id.value ? parseInt(form.parent_job_id.value) : null,
             name: form.name.value.trim(),
             job_number: val('job_number'),
             status: form.status.value,
@@ -2476,6 +2598,9 @@ const JobsPage = {
             ...JobsPage.formCertificate(form),
         };
         if (form.is_active) data.is_active = form.is_active.value === 'true';
+        const before = (JobsPage._formJobs || []).find(j => j.id === id);
+        if (before) JobsPage._jobs = JobsPage._formJobs;
+        if (before && before.is_active && data.is_active === false && !JobsPage.confirmInactive(id)) return;
         try {
             const saved = id ? await API.put(`/jobs/${id}`, data) : await API.post('/jobs', data);
             toast(id ? `${T('Job')} saved` : `${T('Job')} created`);

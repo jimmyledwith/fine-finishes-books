@@ -272,7 +272,7 @@ const DepositsPage = {
         const methodOpts = '<option value="">--</option>' + DepositsPage._methods.map(m =>
             `<option${ln.method === m ? ' selected' : ''}>${m}</option>`).join('');
         const jobOpts = '<option value=""></option>' + c.jobs.map(j =>
-            `<option value="${j.id}"${sel(ln.job_id, j.id)}>${escapeHtml(j.full_name || j.name || '')}</option>`).join('');
+            `<option value="${j.id}"${JobPicker.nest(j)}${sel(ln.job_id, j.id)}>${escapeHtml(j.full_name || j.name || '')}</option>`).join('');
         const amount = ln.amount != null && ln.amount !== '' ? Number(ln.amount).toFixed(2) : '';
         return `<tr class="dep-other-row">
             <td><input class="dep-other-name" list="${bodyId}-names" value="${escapeHtml(ln.received_from || '')}" aria-label="Line ${n} received from"${dis}></td>

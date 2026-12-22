@@ -126,7 +126,7 @@ def compliance_report(db, as_of: _date | None = None) -> dict:
             if b.lien_waiver_status not in (None, "pending"):
                 continue
             state = "pending" if b.lien_waiver_status == "pending" else "none"
-            job = b.job.name if getattr(b, "job", None) else ""
+            job = b.job.path_name if getattr(b, "job", None) else ""
             add(
                 vendors[b.vendor_id],
                 "lien_waiver",

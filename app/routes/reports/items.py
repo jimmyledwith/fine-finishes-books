@@ -69,6 +69,7 @@ from app.services.accounting import _q
 from app.services.contact_balances import home_amount
 from app.services.donor_documents import document_label
 from app.services.fiscal_year import fiscal_year_start
+from app.services.item_tree import report_outline
 from app.services.terminology import terms_from_db
 
 # The document a line's link opens, by its source type (matches
@@ -107,21 +108,33 @@ def _dim_ok(line_val, header_val, class_id, job_id) -> bool:
     """The class/job narrowing rule, documented once: a line's own class or
     job wins, else the header's — the rule P&L by Job groups by (_pl_pivot's
     coalesce(line, header)). A filter matches when the resolved value equals
-    the wanted id."""
+    the wanted id; `job_id` may be the ids of a job and the jobs under it
+    (_job_scope)."""
     if class_id is not None:
         if (line_val[0] if line_val[0] is not None else header_val[0]) != class_id:
             return False
     if job_id is not None:
-        if (line_val[1] if line_val[1] is not None else header_val[1]) != job_id:
+        wanted = job_id if isinstance(job_id, frozenset) else (job_id,)
+        if (line_val[1] if line_val[1] is not None else header_val[1]) not in wanted:
             return False
     return True
+
+
+def _job_scope(db: Session, job_id: Optional[int]):
+    """The job the report is narrowed to with the jobs under it; None for
+    no narrowing."""
+    if job_id is None:
+        return None
+    from app.services.jobs_service import with_sub_jobs
+
+    return frozenset(with_sub_jobs(db, [job_id]))
 
 
 def _item_meta(db: Session) -> dict:
     """item_id -> (name, item_type, track_inventory). Looked up once."""
     out = {}
     for it in db.query(Item).all():
-        out[it.id] = (it.name, it.item_type.value, bool(it.track_inventory))
+        out[it.id] = (it.path_name, it.item_type.value, bool(it.track_inventory))
     return out
 
 
@@ -257,6 +270,7 @@ def _sales_by_item(
     _require(db, Customer, customer_id, "customer")
     _require(db, TxnClass, class_id, "class")
     _require(db, Job, job_id, "job")
+    jobs = _job_scope(db, job_id)
     basis = _basis(db, basis)
     meta = _item_meta(db)
     to_income = _posts_to_income(db)
@@ -306,7 +320,7 @@ def _sales_by_item(
             (line.class_id, line.job_id),
             (inv.class_id, inv.job_id),
             class_id,
-            job_id,
+            jobs,
         ):
             continue
         b = bucket(line.item_id)
@@ -341,7 +355,7 @@ def _sales_by_item(
     for cm in memos.all() if basis != "cash" else []:
         # A credit memo's lines carry no class/job of their own, so the
         # header's is the only value to test against the narrowing.
-        if not _dim_ok((None, None), (cm.class_id, cm.job_id), class_id, job_id):
+        if not _dim_ok((None, None), (cm.class_id, cm.job_id), class_id, jobs):
             continue
         for line in cm.lines:
             if not _cm_line_counts(line, to_income):
@@ -446,6 +460,8 @@ def _sales_by_item(
         "class_id": class_id,
         "job_id": job_id,
         "items": items,
+        # the same rows as an outline, when items have items under them
+        "tree": report_outline(db, items, "average_price"),
         "unapplied_label": UNAPPLIED_ROW if unapplied is not None else None,
         "unapplied_amount": float(unapplied) if unapplied is not None else None,
         "total_quantity": float(total_quantity),
@@ -559,6 +575,7 @@ def _sales_lines(
     _require(db, Customer, customer_id, "customer")
     _require(db, TxnClass, class_id, "class")
     _require(db, Job, job_id, "job")
+    jobs = _job_scope(db, job_id)
     basis = _basis(db, basis)
     to_income = _posts_to_income(db)
     if item_key == UNAPPLIED_KEY:
@@ -577,7 +594,7 @@ def _sales_lines(
         }
     if basis == "cash":
         return _cash_sales_lines(
-            db, start_date, end_date, item_key, customer_id, class_id, job_id, to_income
+            db, start_date, end_date, item_key, customer_id, class_id, jobs, to_income
         )
 
     invoices = (
@@ -602,7 +619,7 @@ def _sales_lines(
                 (line.class_id, line.job_id),
                 (inv.class_id, inv.job_id),
                 class_id,
-                job_id,
+                jobs,
             ):
                 continue
             lines.append(
@@ -632,7 +649,7 @@ def _sales_lines(
         memos = memos.filter(CreditMemo.customer_id == customer_id)
 
     for cm in memos.all():
-        if not _dim_ok((None, None), (cm.class_id, cm.job_id), class_id, job_id):
+        if not _dim_ok((None, None), (cm.class_id, cm.job_id), class_id, jobs):
             continue
         for line in cm.lines:
             if line.item_id != item_key or not _cm_line_counts(line, to_income):
@@ -662,7 +679,7 @@ def _sales_lines(
 
 
 def _cash_sales_lines(
-    db, start_date, end_date, item_key, customer_id, class_id, job_id, to_income
+    db, start_date, end_date, item_key, customer_id, class_id, jobs, to_income
 ) -> dict:
     words = terms_from_db(db)  # each row's document as it prints
     lines = []
@@ -675,7 +692,7 @@ def _cash_sales_lines(
             (line.class_id, line.job_id),
             (inv.class_id, inv.job_id),
             class_id,
-            job_id,
+            jobs,
         ):
             continue
         qty = (Decimal(str(line.quantity or 0)) * share).quantize(_QTY_Q)
@@ -717,6 +734,7 @@ def _purchases_by_item(
     _require(db, Vendor, vendor_id, "vendor")
     _require(db, TxnClass, class_id, "class")
     _require(db, Job, job_id, "job")
+    jobs = _job_scope(db, job_id)
     meta = _item_meta(db)
 
     bills = (
@@ -742,7 +760,7 @@ def _purchases_by_item(
                 (line.class_id, line.job_id),
                 (bill.class_id, bill.job_id),
                 class_id,
-                job_id,
+                jobs,
             ):
                 continue
             b = bucket(line.item_id)
@@ -768,7 +786,7 @@ def _purchases_by_item(
                 (line.class_id, line.job_id),
                 (vc.class_id, vc.job_id),
                 class_id,
-                job_id,
+                jobs,
             ):
                 continue
             b = bucket(line.item_id)
@@ -812,6 +830,7 @@ def _purchases_by_item(
         "class_id": class_id,
         "job_id": job_id,
         "items": items,
+        "tree": report_outline(db, items, "average_cost"),
         "total_quantity": float(total_quantity),
         "total_amount": float(total_amount),
     }
@@ -830,6 +849,7 @@ def _purchases_lines(
     _require(db, Vendor, vendor_id, "vendor")
     _require(db, TxnClass, class_id, "class")
     _require(db, Job, job_id, "job")
+    jobs = _job_scope(db, job_id)
 
     bills = (
         db.query(Bill)
@@ -849,7 +869,7 @@ def _purchases_lines(
                 (line.class_id, line.job_id),
                 (bill.class_id, bill.job_id),
                 class_id,
-                job_id,
+                jobs,
             ):
                 continue
             lines.append(
@@ -886,7 +906,7 @@ def _purchases_lines(
                 (line.class_id, line.job_id),
                 (vc.class_id, vc.job_id),
                 class_id,
-                job_id,
+                jobs,
             ):
                 continue
             lines.append(

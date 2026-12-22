@@ -310,7 +310,8 @@ def test_a_row_with_edit_alone_opens_its_edit_form(browser):
         assert page.evaluate(OPENED) == [["showForm", 2]]
         _row(page, "Sourdough Loaf").locator("td").nth(1).click()
         assert page.evaluate(SELECTED) == "Sourdough Loaf"
-        page.keyboard.press("ArrowDown")
+        # the list is in name order: Delivery is the row above
+        page.keyboard.press("ArrowUp")
         page.keyboard.press("Enter")
         assert page.evaluate(OPENED) == [["showForm", 2]]
         # the search box above the list is not a row: Enter in it opens nothing

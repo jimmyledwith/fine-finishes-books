@@ -26,6 +26,11 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from app.database import Base
+from app.models.jobs import JOB_PATH_SEP as PATH_SEP
+
+# How deep items go: Interior, Interior:Walls and so on, as QuickBooks
+# Desktop allows. Lists and pickers show the levels by indenting them.
+MAX_ITEM_DEPTH = 5
 
 
 class ItemType(str, enum.Enum):
@@ -57,6 +62,9 @@ class Item(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(200), nullable=False)
+    # The item this one is under; None at the top level. Active names are
+    # unique among the items under the same parent (routes/items.py).
+    parent_item_id = Column(Integer, ForeignKey("items.id"), nullable=True, index=True)
     # A short code the item is found by ("2x6-16"), optional and unique when
     # set (#445). The routes also refuse one that differs only in capitals.
     code = Column(String(50), nullable=True, unique=True, index=True)
@@ -95,12 +103,45 @@ class Item(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    parent = relationship("Item", remote_side=[id], backref="sub_items")
     income_account = relationship("Account", foreign_keys=[income_account_id])
     expense_account = relationship("Account", foreign_keys=[expense_account_id])
     asset_account = relationship("Account", foreign_keys=[asset_account_id])
     movements = relationship(
         "InventoryMovement", back_populates="item", cascade="all, delete-orphan"
     )
+
+    @property
+    def lineage(self) -> list["Item"]:
+        """The items from the top one down to this one, itself last. Stops
+        at a loop, should a file ever hold one."""
+        out, seen, item = [], set(), self
+        while item is not None and item.id not in seen:
+            seen.add(item.id)
+            out.append(item)
+            item = item.parent
+        return out[::-1]
+
+    @property
+    def depth(self) -> int:
+        """1 at the top level."""
+        return len(self.lineage)
+
+    @property
+    def path_name(self) -> str:
+        """The name with the items above it, for a line of text: "Interior
+        \u203a Walls". A top-level item is its own name."""
+        return PATH_SEP.join(i.name for i in self.lineage)
+
+    @property
+    def qb_path(self) -> str:
+        """QuickBooks' spelling, for its files: "Interior:Walls"."""
+        return ":".join(i.name for i in self.lineage)
+
+    @property
+    def sort_key(self) -> tuple:
+        """Puts every item straight after the one it is under."""
+        return tuple(i.name.lower() for i in self.lineage)
 
 
 class InventoryMovement(Base):

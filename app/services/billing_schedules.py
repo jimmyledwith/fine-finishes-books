@@ -742,7 +742,7 @@ def schedule_out(db: Session, s: BillingSchedule) -> dict:
     return {
         "id": s.id,
         "job_id": s.job_id,
-        "job_name": job.name if job is not None else None,
+        "job_name": job.path_name if job is not None else None,
         "customer_id": job.customer_id if job is not None else None,
         "customer_name": customer.name if customer is not None else None,
         "po_number": s.po_number,

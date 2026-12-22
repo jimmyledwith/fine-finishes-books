@@ -472,6 +472,9 @@ class ComboBox {
             out.push({
                 opt,
                 text,
+                nest: +(opt.dataset.nest || 0),   // a job: its depth, own
+                own: opt.dataset.own || text,     // name and customer
+                under: opt.dataset.under || '',   // (JobPicker.nest)
                 lower: text.toLowerCase(),
                 words: text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),
                 group: group ? group.label : '',
@@ -491,6 +494,22 @@ class ComboBox {
         }
         this._items = out;
         return out;
+    }
+
+    // Are there jobs under jobs in this list? Then it is drawn as an
+    // outline, and a job's name leaves out a customer the form has chosen.
+    nested() {
+        return this.items().some(it => it.nest > 1);
+    }
+
+    _customerChosen() {
+        const id = this.sel.dataset.customerSelect;
+        const cust = id ? document.getElementById(id) : null;
+        return !!(cust && cust.value);
+    }
+
+    _label(opt) {
+        return opt.dataset.path && this.nested() && this._customerChosen() ? opt.dataset.path : _cbxText(opt);
     }
 
     // What `query` finds: every word of it somewhere in the name, the names
@@ -529,7 +548,7 @@ class ComboBox {
         const blank = Array.from(sel.options).find(o => o.value === '');
         const chosen = o => !!o && (o.value !== '' || o.hasAttribute('data-choice'));
         box.placeholder = blank && !chosen(blank) ? _cbxText(blank) : '';
-        if (!this.editing) box.value = chosen(opt) ? _cbxText(opt) : '';
+        if (!this.editing) box.value = chosen(opt) ? this._label(opt) : '';
         box.setCustomValidity(sel.required && !sel.value ? 'Choose one from the list.' : '');
         this._mirrorTitle();
         if (this._short) this._fitLater();
@@ -582,17 +601,21 @@ class ComboBox {
         const q = query.trim();
         const { list: shown, more, total } = this.match(query);
         this.shown = shown;
+        // Jobs under jobs: each by its own name, indented, under its customer
+        const outline = !q && this.nested();
+        const byCustomer = outline && !this._customerChosen();
         let html = '', group = null;
         shown.forEach((it, i) => {
             // grouped (Employees, Equipment) when the whole list shows
-            if (!q && it.group !== group) {
+            const heading = byCustomer && it.nest ? it.under : it.group;
+            if (!q && heading !== group) {
                 if (group) html += '</ul></li>';
-                if (it.group) html += `<li role="group" aria-labelledby="cbx-g-${i}"><span class="cbx-group" id="cbx-g-${i}">${escapeHtml(it.group)}</span><ul role="none">`;
-                group = it.group;
+                if (heading) html += `<li role="group" aria-labelledby="cbx-g-${i}"><span class="cbx-group" id="cbx-g-${i}">${escapeHtml(heading)}</span><ul role="none">`;
+                group = heading;
             }
             const cls = `cbx-opt${it.action ? ' cbx-action' : ''}${it.opt.selected ? ' cbx-current' : ''}`;
             const where = q && it.group ? ` <span class="cbx-in">${escapeHtml(it.group)}</span>` : '';
-            html += `<li role="option" id="cbx-opt-${i}" class="${cls}" data-i="${i}" aria-selected="false">${this._mark(it.text, q)}${where}</li>`;
+            html += `<li role="option" id="cbx-opt-${i}" class="${cls}" data-i="${i}" aria-selected="false"${outline && it.nest ? ` aria-label="${escapeHtml(it.opt.dataset.path || it.text)}" style="padding-left:${8 + 16 * (it.nest - 1)}px"` : ''}>${outline && it.nest ? escapeHtml(it.own) : this._mark(it.nest ? this._label(it.opt) : it.text, q)}${where}</li>`;
         });
         if (group) html += '</ul></li>';
         list.innerHTML = html;

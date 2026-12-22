@@ -163,7 +163,16 @@ class _Lookups:
                     hits.append(c)
         items = db.query(Item).filter(Item.is_active.is_(True)).all()
         self.item_codes = {item_code_key(i.code): i for i in items if i.code}
-        self.item_names = {item_name_key(i.name): i for i in items}
+        self.item_names = {}
+        for i in items:  # its full name, or its own when only one has it
+            self.item_names[item_name_key(i.qb_path)] = i
+            self.item_names[item_name_key(i.path_name)] = i
+        own: dict[str, list] = {}
+        for i in items:
+            own.setdefault(item_name_key(i.name), []).append(i)
+        for key, same in own.items():
+            if len(same) == 1:
+                self.item_names.setdefault(key, same[0])
         self._code_key, self._name_key = item_code_key, item_name_key
         # A file's class is one in use: an archived class is refused, as the
         # forms do not offer it. With Classes turned off (#1648) every class
@@ -178,7 +187,8 @@ class _Lookups:
         self.classes = {_key(c.name): c for c in classes}
         self.jobs: dict[tuple[int, str], list] = {}
         for j in db.query(Job).filter(Job.is_active.is_(True)):
-            self.jobs.setdefault((j.customer_id, _key(j.name)), []).append(j)
+            for spelled in {_key(j.name), _key(j.qb_path), _key(j.path_name)}:
+                self.jobs.setdefault((j.customer_id, spelled), []).append(j)
 
     def item(self, raw: str):
         """By code first, then by name."""

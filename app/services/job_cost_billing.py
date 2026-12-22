@@ -270,7 +270,7 @@ def cost_rows(
                 "account_name": account_name(ln.account_id),
                 "description": ln.description or "",
                 "job_id": job.id,
-                "job_name": job.name,
+                "job_name": job.path_name,
                 "customer_id": job.customer_id,
                 "cost_code_id": ln.cost_code_id,
                 "cost_type": ln.cost_type,
@@ -323,7 +323,7 @@ def cost_rows(
                 "account_name": account_name(ln.account_id),
                 "description": ln.description or "",
                 "job_id": job.id,
-                "job_name": job.name,
+                "job_name": job.path_name,
                 "customer_id": job.customer_id,
                 "cost_code_id": ln.cost_code_id,
                 "cost_type": ln.cost_type,
@@ -356,10 +356,13 @@ def unbilled_report(
     exclude_invoice_id: Optional[int] = None,
 ) -> dict:
     """Unbilled Job Costs: every job with costs waiting to be billed,
-    grouped by customer and job, with each job's total and the total."""
+    grouped by customer and job, with each job's total and the total. A
+    job brings the jobs under it."""
+    from app.services.jobs_service import with_sub_jobs
+
     rows = cost_rows(
         db,
-        job_ids=[job_id] if job_id is not None else None,
+        job_ids=with_sub_jobs(db, [job_id]) if job_id is not None else None,
         customer_id=customer_id,
         as_of=as_of,
         exclude_invoice_id=exclude_invoice_id,
@@ -602,7 +605,7 @@ def check_links(
                         "different customer than this invoice. Bill it on "
                         "an invoice to that job's customer.",
                         label,
-                        job.name,
+                        job.path_name,
                     ),
                 )
             if line.job_id is not None and line.job_id != job.id:
@@ -614,7 +617,7 @@ def check_links(
                         "to the cost's job.",
                         n,
                         label,
-                        job.name,
+                        job.path_name,
                     ),
                 )
             line.job_id = job.id

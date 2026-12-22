@@ -20,6 +20,8 @@ class ItemCreate(StrictModel):
     # Trimmed and never blank, as a customer's or vendor's name is: the
     # duplicate check compares trimmed names.
     name: NonBlankName
+    # The item this one goes under; none at the top level
+    parent_item_id: Optional[int] = None
     code: ItemCode = None
     item_type: ItemType
     description: Optional[str] = None
@@ -46,6 +48,8 @@ class ItemCreate(StrictModel):
 
 class ItemUpdate(StrictModel):
     name: Optional[NonBlankName] = None
+    # null puts the item at the top level; left out, unchanged
+    parent_item_id: Optional[int] = None
     code: ItemCode = None
     item_type: Optional[ItemType] = None
     description: Optional[str] = None
@@ -64,6 +68,9 @@ class ItemUpdate(StrictModel):
 class ItemResponse(BaseModel):
     id: int
     name: str
+    parent_item_id: Optional[int] = None
+    depth: int = 1  # 1 at the top level
+    path_name: str = ""  # with the items above it
     code: Optional[str] = None
     item_type: ItemType
     description: Optional[str]

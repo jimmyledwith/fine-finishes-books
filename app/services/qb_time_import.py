@@ -271,7 +271,8 @@ def _jobs(db: Session) -> dict:
     out: dict = {}
     by_name: dict = {}
     for job in db.query(Job).all():
-        full = _key(job.full_name).replace(" : ", ":").replace(": ", ":")
+        full = _key(f"{job.customer.name if job.customer else ''}:{job.qb_path}")
+        full = full.replace(" : ", ":").replace(": ", ":")
         out.setdefault(full, job)
         by_name.setdefault(_key(job.name), []).append(job)
     for name, jobs in by_name.items():

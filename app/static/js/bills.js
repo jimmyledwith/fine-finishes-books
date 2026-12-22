@@ -551,6 +551,8 @@ const BillsPage = {
         BillsPage.lineCount = 1;
         const classGroup = await classFormGroupHtml(bill ? bill.class_id : undefined);
         const jobGroup = await jobFormGroupHtml(bill ? bill.job_id : null);
+        // The jobs for each line's Job column
+        try { BillsPage._jobs = await API.get('/jobs'); } catch (e) { BillsPage._jobs = []; }
         await CostCodes.load();
         await CostTypes.load();
         await Nonprofit.loadFunds();
@@ -587,7 +589,7 @@ const BillsPage = {
                 <h3 style="margin:12px 0 8px;font-size:14px;">Line Items</h3>
                 ${carried ? `<div class="hint" role="status" style="margin:0 0 8px;">This bill was carried over from QuickBooks Online as an open balance, so its lines and amount stay as they came. Void it and enter the bill again, or enter a vendor credit for the difference.</div>` : ''}
                 <div class="table-container table-container--scroll"><table class="line-items-table bill-lines-table">
-                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.equipmentHeadHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
+                    <thead><tr><th scope="col">Item</th><th scope="col" title="Where the line is recorded">Account</th><th scope="col">Description${BillsPage.jobHeadText()}</th>${CostCodes.headHtml()}${CostTypes.headHtml()}${BillsPage.equipmentHeadHtml()}${BillsPage.useTaxHeadHtml()}${Nonprofit.headHtml()}<th scope="col" class="col-billable" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-qty">Qty</th><th scope="col" class="col-rate">Rate</th><th scope="col" class="col-amount">Amount</th></tr></thead>
                     <tbody id="bill-lines"${carried ? ' data-carried="1"' : ''}>${bill ? '' : BillsPage.lineHtml(0)}</tbody>
                 </table></div>
                 ${carried ? '' : '<button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="BillsPage.addLine()">+ Add Line</button>'}
@@ -660,7 +662,7 @@ const BillsPage = {
         return `<tr data-billline="${idx}" data-line-id="${l.id || ''}" data-po-line="${l.purchase_order_line_id || ''}">
                 <td><select class="line-item" onchange="BillsPage.itemSelected(this)">${ItemQuickAdd.options(BillsPage._items, l.item_id)}</select></td>
                 <td>${AccountQuickAdd.picker(`<select class="line-account" style="width:100%;"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
-                <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
+                <td><input class="line-desc" aria-label="Description, line 1" data-line-name value="${escapeHtml(l.description || '')}">${BillsPage.jobPickHtml(l)}</td>
                 ${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${BillsPage.equipmentCellHtml(l)}${BillsPage.useTaxCellHtml(l)}${Nonprofit.cellHtml('line-function', l.function, l.class_id)}
                 <td style="text-align:center;"><input type="checkbox" class="line-billable" title="Billable"${l.is_billable ? ' checked' : ''}></td>
                 <td><input class="line-qty" type="number" step="0.0001" value="${qty}" oninput="BillsPage.qtyChanged(this)"></td>
@@ -702,6 +704,24 @@ const BillsPage = {
         const sel = row.querySelector('.line-equipment');
         if (!sel) return undefined;
         return sel.value ? parseInt(sel.value, 10) : null;
+    },
+    // A Job on each line, so one sub's bill can be
+    // split across the jobs the work was done on (the API already stores
+    // bill_lines.job_id; the screen had no place to pick it).
+    // It sits under the line's description, so the lines take no more width.
+    jobHeadText() { return (BillsPage._jobs || []).length ? ` / ${T('Job')}` : ''; },
+    jobPickHtml(l) {
+        const jobs = BillsPage._jobs || [];
+        if (!jobs.length) return '';
+        // a job no longer in the list (closed) stays shown on the line that has it
+        const has = l.job_id && jobs.some(j => j.id == l.job_id);
+        const kept = l.job_id && !has ? `<option value="${l.job_id}" selected>${T('Job')} #${l.job_id}</option>` : '';
+        const opts = jobs.map(j => `<option value="${j.id}"${JobPicker.nest(j)}${l.job_id == j.id ? ' selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
+        return `<select class="line-job" style="width:100%; margin-top:3px;" aria-label="${T('Job')}, line 1" data-line-name title="${Terms.text("The job this line's cost goes to")}"><option value="">${Terms.text('No job')}</option>${kept}${opts}</select>`;
+    },
+    jobFromRow(row) {
+        const sel = row.querySelector('.line-job');
+        return sel && sel.value ? parseInt(sel.value) : null;
     },
 
     // The Use tax box (construction, beside Cost Type). Unticked, the line
@@ -1023,6 +1043,7 @@ const BillsPage = {
                 account_id: accountId,
                 description: row.querySelector('.line-desc')?.value || '',
                 ...priced,
+                job_id: BillsPage.jobFromRow(row),
                 cost_code_id: CostCodes.fromRow(row, 'line-cost-code'),
                 cost_type: CostTypes.fromRow(row, 'line-cost-type'),
                 class_id: Nonprofit.fundFromRow(row, 'line-function'),

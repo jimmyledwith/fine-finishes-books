@@ -1,0 +1,260 @@
+name: Fine Finishes Windows
+
+# Builds Fine Finishes Books, a modified copy of SlowBooks Pro 2026
+# (originally created by Trent Von Holten), as a Windows installer. Taken from
+# windows.yml, without the original author's signing and release steps.
+
+on:
+  push:
+    branches: [fine-finishes]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fine-finishes-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'  # pythonnet-safe; 3.13 unverified
+
+      - name: Read version, then give this copy its own name
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path app/__init__.py -Pattern '__version__ = "(.+)"').Matches.Groups[1].Value
+          if (-not $ver) { Write-Error "Could not parse __version__ from app/__init__.py"; exit 1 }
+          "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "APP_BUILD_SHA=$env:GITHUB_SHA" | Out-File -FilePath $env:GITHUB_ENV -Append
+          python fine_finishes/brand.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Set up MSYS2 (WeasyPrint native DLL donor)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          # ntldd comes from the UCRT64 repo: MSYS2 ships mingw-w64-ntldd for
+          # ucrt64/clang64/mingw32 only (the mingw64 ntldd-git package is
+          # gone, 2026-10-19), and the tool reads any PE whatever repo built it
+          install: >-
+            mingw-w64-x86_64-pango
+            mingw-w64-x86_64-fontconfig
+            mingw-w64-ucrt-x86_64-ntldd
+
+      # MSYS2 is a rolling repo, so `update: true` above takes whatever GLib
+      # is current. After it went from 2.90.2 to 2.90.3 (2026-12-19) the
+      # frozen app's self-test passed and the process then died on exit with
+      # -1073741819 (an access violation) in 2 of 7 builds, against 0 of
+      # about 38 before; the Python packages were the same in both. Until
+      # that is understood, the build ships the last GLib it exits cleanly
+      # on: the exact package file, checked against its SHA-256, installed
+      # over the current one. To move it, change both values together and
+      # watch the self-test's exit code over several builds.
+      - name: Pin GLib (the last version the frozen app exits cleanly on)
+        shell: msys2 {0}
+        env:
+          GLIB_PKG: mingw-w64-x86_64-glib2-2.90.2-2-any.pkg.tar.zst
+          GLIB_SHA256: 6e963e426621a1faae739d22df8c869ac49e5ee8f47e45f4f5c1b33603d1d18e
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o "/tmp/$GLIB_PKG" "https://repo.msys2.org/mingw/mingw64/$GLIB_PKG"
+          echo "$GLIB_SHA256  /tmp/$GLIB_PKG" | sha256sum -c -
+          pacman -U --noconfirm "/tmp/$GLIB_PKG"
+          installed=$(pacman -Q mingw-w64-x86_64-glib2)
+          echo "Installed: $installed"
+          if [ "$installed" != "mingw-w64-x86_64-glib2 2.90.2-2" ]; then
+            echo "ERROR: GLib is not the pinned version"; exit 1
+          fi
+          echo "MSYS2 packages the DLLs are staged from:"
+          pacman -Q | grep '^mingw-w64-'
+
+      - name: Stage WeasyPrint native DLLs
+        shell: msys2 {0}
+        run: |
+          # WeasyPrint (>=61) dlopens exactly these via cffi:
+          #   gobject-2.0, pango-1.0, pangoft2-1.0, harfbuzz,
+          #   harfbuzz-subset, fontconfig
+          # Copy them, their known dependency set, and (safety net) the
+          # transitive closure ntldd reports. ntldd prints WINDOWS paths
+          # (C:\msys64\mingw64\bin\...) so normalize before matching, and
+          # never let a no-match grep kill the step (pipefail).
+          set -e
+          mkdir -p packaging/windows/gtk-dlls
+          cd packaging/windows/gtk-dlls
+          for lib in libgobject-2.0-0 libglib-2.0-0 libpango-1.0-0 \
+                     libpangoft2-1.0-0 libharfbuzz-0 libharfbuzz-subset-0 \
+                     libfontconfig-1; do
+            cp "/mingw64/bin/$lib.dll" .
+          done
+          # Known transitive deps of the set above on MSYS2 (missing ones
+          # are tolerated — package contents drift across snapshots).
+          for lib in libintl-8 libiconv-2 libpcre2-8-0 libffi-8 \
+                     libgmodule-2.0-0 libfribidi-0 libthai-0 libdatrie-1 \
+                     libfreetype-6 libbrotlidec libbrotlicommon libbz2-1 \
+                     libpng16-16 libexpat-1 libgraphite2 zlib1 \
+                     libwinpthread-1 libgcc_s_seh-1 libstdc++-6; do
+            cp "/mingw64/bin/$lib.dll" . 2>/dev/null || true
+          done
+          for _ in 1 2 3; do  # iterate until the closure stops growing
+            deps=$( (for d in *.dll; do /ucrt64/bin/ntldd -R "$d" 2>/dev/null || true; done) \
+              | tr '\\' '/' \
+              | grep -Eio '[a-z]:/[a-z0-9_./+-]*/mingw64/bin/[a-z0-9_.+-]+\.dll' \
+              | sort -u || true)
+            for dep in $deps; do cp -n "$dep" . 2>/dev/null || true; done
+          done
+          count=$(ls -1 *.dll | wc -l)
+          echo "Staged $count DLLs:"; ls -1
+          # 7 primaries alone means the closure sweep found nothing — that
+          # WILL fail at import time, so fail loudly here instead.
+          if [ "$count" -lt 15 ]; then
+            echo "ERROR: dependency closure looks incomplete"; exit 1
+          fi
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          # ONE resolver pass for everything (app, desktop, the frozen-only
+          # WinRT OCR projection, and the build tools). Installing in
+          # rounds let a later round upgrade a package from an earlier one,
+          # and the bundle then shipped several .dist-info versions of the
+          # same distribution (cryptography x3, websockets x3 — 2.9.0
+          # Windows gate): importlib.metadata reports whichever it finds
+          # first, which is not necessarily the code that runs.
+          pip install -r requirements.txt -r requirements-desktop.txt `
+            -r packaging/windows/requirements-ocr.txt `
+            pyinstaller pyinstaller-hooks-contrib pillow
+          # Prove the environment holds one version of each distribution
+          # before PyInstaller copies its metadata into the bundle.
+          python -c "import importlib.metadata as m, collections, sys; c = collections.Counter(d.metadata['Name'].lower() for d in m.distributions()); dup = {k: v for k, v in c.items() if v > 1}; print('duplicate distributions:', dup or 'none'); sys.exit(1 if dup else 0)"
+
+      - name: The encrypted-file driver's wheel installed (issue #290)
+        # The smoke test below is the proof that counts (the module inside
+        # the frozen bundle); this names the wheel in the log either way.
+        shell: pwsh
+        run: python -c "import sqlcipher3; print('sqlcipher', sqlcipher3.connect(':memory:').execute('PRAGMA cipher_version').fetchone()[0])"
+
+      - name: Build the .ico from the icon asset
+        shell: pwsh
+        run: |
+          python -c "from PIL import Image; Image.open('assets/icon-256.png').save('packaging/windows/slowbookspro.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+
+      - name: Build the bundle (PyInstaller)
+        shell: pwsh
+        run: |
+          cd packaging/windows
+          pyinstaller --noconfirm --clean FineFinishesBooks.spec
+
+      - name: Smoke test the frozen bundle
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          # console=False exe: no stdout — verdict is the exit code, details
+          # land in launcher.log under the isolated data dir.
+          $env:SLOWBOOKS_DATA_DIR = "$env:RUNNER_TEMP\slowbooks-smoke\data"
+          $exe = "packaging\windows\dist\FineFinishesBooks\FineFinishesBooks.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru -Wait -NoNewWindow
+          $log = "$env:SLOWBOOKS_DATA_DIR\launcher.log"
+          if (Test-Path $log) { Get-Content $log } else { Write-Host "no launcher.log written" }
+          if ($p.ExitCode -ne 0) { Write-Error "Smoke test failed (exit $($p.ExitCode))"; exit 1 }
+          # Build identity (#816): the running bundle names the commit it was
+          # built from, the same <version>+<sha> the macOS bundle carries.
+          $build = "$env:APP_VERSION+$($env:GITHUB_SHA.Substring(0, 12))"
+          if (-not (Select-String -Path $log -SimpleMatch -Pattern "smoke: version $build" -Quiet)) {
+            Write-Error "The bundle does not name its build (expected smoke: version $build)"; exit 1
+          }
+          # Every module of the app is in the bundle (2.33.2 gate, W1-1): the
+          # smoke test fails by itself when one is missing; this refuses a
+          # bundle whose smoke test never looked.
+          if (-not (Select-String -Path $log -Pattern "smoke: modules \d+ of \d+" -Quiet)) {
+            Write-Error "The smoke test did not check the bundle's modules (expected smoke: modules N of N)"; exit 1
+          }
+          Write-Host "Smoke test passed ($build)."
+
+      - name: Verify the exe's version resource (issue #106)
+        shell: pwsh
+        run: |
+          $exe = "packaging\windows\dist\FineFinishesBooks\FineFinishesBooks.exe"
+          $expected = (Select-String -Path app\__init__.py -Pattern '__version__ = "([^"]+)"').Matches[0].Groups[1].Value
+          $vi = (Get-Item $exe).VersionInfo
+          Write-Host "FileVersion=$($vi.FileVersion) ProductVersion=$($vi.ProductVersion) ProductName=$($vi.ProductName)"
+          if ($vi.ProductVersion -ne $expected -or $vi.FileVersion -ne $expected -or -not $vi.ProductName) {
+            Write-Error "version resource missing or wrong (expected $expected)"; exit 1
+          }
+
+      - name: Package the portable .zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path packaging\windows\dist\FineFinishesBooks\* -DestinationPath FineFinishesBooks-windows-x64.zip -Force
+
+      - name: Fetch WebView2 Evergreen bootstrapper
+        shell: pwsh
+        run: |
+          # Microsoft's permalink for the ~2MB Evergreen bootstrapper; the
+          # installer runs it only where the runtime is missing or older than the window needs (MIN_WEBVIEW2).
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile packaging\windows\MicrosoftEdgeWebView2Setup.exe
+          if ((Get-Item packaging\windows\MicrosoftEdgeWebView2Setup.exe).Length -lt 500KB) { Write-Error "bootstrapper download looks wrong"; exit 1 }
+
+      # Not signed: signing takes a certificate of one's own, so Windows warns
+      # before it runs this installer.
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:APP_VERSION" packaging\windows\FineFinishesBooks.iss
+          if ($LASTEXITCODE -ne 0) { Write-Error "ISCC failed (exit $LASTEXITCODE)"; exit 1 }
+          Copy-Item packaging\windows\FineFinishesBooks-Setup-x64.exe .\FineFinishesBooks-Setup-x64.exe
+
+      # Beside a pretend SlowBooks Pro: installing, starting and uninstalling
+      # this copy leaves the other one's program and books as they were.
+      - name: Install it, start it, uninstall it
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $other = "$env:LOCALAPPDATA\SlowBooksPro\data"
+          New-Item -ItemType Directory -Force $other | Out-Null
+          Set-Content "$other\keep.txt" "books"
+          $dir = "$env:RUNNER_TEMP\ffb"
+          $p = Start-Process -FilePath .\FineFinishesBooks-Setup-x64.exe -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART', '/NOICONS', "/DIR=$dir"
+          if ($p.ExitCode -ne 0) { Write-Error "Setup exited $($p.ExitCode)"; exit 1 }
+          $env:SLOWBOOKS_DATA_DIR = "$env:RUNNER_TEMP\ffb-smoke\data"
+          $p = Start-Process -FilePath "$dir\FineFinishesBooks.exe" -ArgumentList '--smoke-test' -PassThru -Wait -NoNewWindow
+          if ($p.ExitCode -ne 0) { Get-Content "$env:SLOWBOOKS_DATA_DIR\launcher.log" -Tail 40; Write-Error "The installed copy failed its self-test"; exit 1 }
+          $u = Start-Process -FilePath (Get-ChildItem "$dir\unins*.exe").FullName -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($u.ExitCode -ne 0) { Write-Error "The uninstaller exited $($u.ExitCode)"; exit 1 }
+          if ((Get-Content "$other\keep.txt") -ne "books") { Write-Error "SlowBooks Pro's folder was touched"; exit 1 }
+          Write-Host "Installed, started, uninstalled; the other program's folder is untouched."
+
+      - name: Publish checksums (SHA256SUMS.windows)
+        shell: pwsh
+        run: |
+          # macOS ships SHA256SUMS.macos; Windows shipped only Authenticode
+          # (the stronger control, but no published digest to compare a
+          # download against — 2.9.0 gate, skytech). Same format as the
+          # macOS file so one `sha256sum -c` idiom covers both.
+          $lines = foreach ($f in 'FineFinishesBooks-Setup-x64.exe', 'FineFinishesBooks-windows-x64.zip') {
+            "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), $f
+          }
+          [IO.File]::WriteAllText("$PWD\SHA256SUMS.windows", ($lines -join "`n") + "`n")
+          Get-Content SHA256SUMS.windows
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FineFinishesBooks-windows-x64
+          path: |
+            FineFinishesBooks-windows-x64.zip
+            FineFinishesBooks-Setup-x64.exe
+            SHA256SUMS.windows
+

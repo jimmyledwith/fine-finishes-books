@@ -1,3 +1,17 @@
+# Fine Finishes Books
+
+A modified copy of **SlowBooks Pro 2026 — originally created by Trent Von Holten**, changed for one painting
+company's own bookkeeping. It is not the original and is not supported by its author. For the original, see
+[VonHoltenCodes/SlowBooks-Pro-2026](https://github.com/VonHoltenCodes/SlowBooks-Pro-2026). The original
+[license](LICENSE) applies. No company books or customer details belong in this repository.
+
+What is different here: jobs under jobs and items under items, five levels deep, shown indented and totaled in the
+reports; its own name, folder and installer (`fine_finishes/brand.py`); no update check.
+
+The original's README follows.
+
+---
+
 # SlowBooks Pro 2026
 
 **A personal bookkeeping application raised from the ashes of QuickBooks 2003 Pro.**

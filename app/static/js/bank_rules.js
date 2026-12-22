@@ -109,7 +109,7 @@ const BankRulesPage = {
         // picker shows once the company has classes, or jobs.
         const jobOpts = jobs
             .filter(j => j.is_active !== false || j.id == rule.job_id)
-            .map(j => `<option value="${j.id}" ${rule.job_id==j.id?'selected':''}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
+            .map(j => `<option value="${j.id}"${JobPicker.nest(j)} ${rule.job_id==j.id?'selected':''}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
         const classGroup = classes.some(c => !c.is_archived || c.id == rule.class_id)
             ? ClassPick.group({ id: 'bank-rule-class', name: 'class_id', list: classes, selected: rule.class_id || null,
                 archived: 'own', lead: '<option value="">-- None --</option>' }) : '';

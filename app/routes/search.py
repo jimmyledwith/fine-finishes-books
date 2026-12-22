@@ -248,7 +248,8 @@ def unified_search(
     )
     if items:
         results["items"] = [
-            {"id": i.id, "name": i.name, "item_type": i.item_type.value} for i in items
+            {"id": i.id, "name": i.path_name, "item_type": i.item_type.value}
+            for i in items
         ]
 
     # Classes (#234): a hit opens the class's own page. Archived ones are

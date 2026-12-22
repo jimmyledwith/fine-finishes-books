@@ -152,7 +152,9 @@
                    from invoice_pdf_context: the billed customer's, the parent's when
                    the invoice was billed to the parent, #638), a customer abroad theirs. #}
                 {% if inv.bill_address1 or bill_city %}{% set bill_country = country_line(bill_to_country if bill_to_country is defined else (inv.customer.bill_country if inv.customer else None)) %}{% if bill_country %}{{ bill_country }}<br>{% endif %}{% endif %}
-                {% if bill_to_for %}For: {{ bill_to_for }}{% endif %}
+                {% if bill_to_for %}For: {{ bill_to_for }}{% if job_path %}<br>{% endif %}{% endif %}
+                {# The area an invoice bills, when its job is under another job #}
+                {% if job_path %}{{ terms('Job') }}: {{ job_path }}{% endif %}
             </div>
         </div>
         {% if inv.ship_address1 and not nonprofit %}

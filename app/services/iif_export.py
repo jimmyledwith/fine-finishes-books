@@ -269,7 +269,7 @@ def _item_fields(il, rate: Decimal = Decimal("1"), home_amount=None) -> list[str
     elif rate != 1:
         price = (price * rate).quantize(Decimal("0.0001"))
     return [
-        _iif_text(il.item.name) if il.item else "",
+        _iif_text(il.item.qb_path) if il.item else "",
         _plain(-qty),
         _plain(price),
         "N" if getattr(il, "is_taxable", True) is False else "Y",
@@ -285,7 +285,7 @@ def _customer_job(db: Session, customer, job_id) -> str:
 
         job = db.get(Job, job_id)
         if job and job.name:
-            name = f"{name}:{job.name}"
+            name = f"{name}:{job.qb_path}"
     return name
 
 
@@ -438,9 +438,9 @@ def export_customers(db: Session) -> str:
 
         # QuickBooks "Customer:Job" — every job goes out as a CUST row under
         # its customer, which is exactly what the importer splits back.
-        for job in sorted(getattr(c, "jobs", None) or [], key=lambda j: j.name):
+        for job in sorted(getattr(c, "jobs", None) or [], key=lambda j: j.sort_key):
             lines += _iif_line(
-                ["CUST", _iif_text(f"{c.qb_name}:{job.name}")] + [""] * 14
+                ["CUST", _iif_text(f"{c.qb_name}:{job.qb_path}")] + [""] * 14
             )
     return lines
 
@@ -507,7 +507,10 @@ def export_items(db: Session) -> str:
         ]
     )
 
-    items = db.query(Item).filter(Item.is_active).order_by(Item.name).all()
+    # a parent before the items under it, as the import (and QuickBooks) wants
+    items = sorted(
+        db.query(Item).filter(Item.is_active), key=lambda i: (i.sort_key, i.id)
+    )
 
     lines = header
     for item in items:
@@ -515,7 +518,7 @@ def export_items(db: Session) -> str:
         lines += _iif_line(
             [
                 "INVITEM",
-                _iif_text(item.name),
+                _iif_text(item.qb_path),
                 item_to_iif_type(item),
                 _iif_text(item.description),
                 acct_name,

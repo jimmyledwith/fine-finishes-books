@@ -1347,6 +1347,16 @@ def invoice_totals_discounts(invoice, taken=None, db=None) -> dict:
     return {"line_discount": line_discount, "early_discount": early}
 
 
+def _nested_job_path(db, invoice) -> str:
+    """The area an invoice bills ("100 Sample St \u203a Exterior"), when its
+    job is under another job; else nothing, and the page is as it was."""
+    from app.models.jobs import Job
+
+    job_id = getattr(invoice, "job_id", None)
+    job = db.get(Job, job_id) if db is not None and job_id else None
+    return job.path_name if job is not None and job.parent_job_id else ""
+
+
 def render_invoice_html(invoice, company_settings: dict) -> str:
     """Use the same invoice face and logo preference for PDF and Print."""
     from sqlalchemy.orm import object_session
@@ -1371,6 +1381,7 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
         inv=invoice,
         release_only=invoice_is_release_only(invoice),
         pay_application_number=number,
+        job_path=_nested_job_path(_db, invoice),
         # what a line-less pay application invoice bills, in place of an
         # empty table (#815)
         retainage_lines=invoice_retainage_lines(invoice, number),

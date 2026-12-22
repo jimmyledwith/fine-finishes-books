@@ -235,7 +235,7 @@ def export_items(db: Session) -> str:
         writer.writerow(
             [
                 i.id,
-                i.name,
+                i.qb_path,
                 i.code or "",
                 i.item_type.value,
                 i.description or "",
@@ -425,14 +425,14 @@ def export_jobs(db: Session) -> str:
             ],
         )
     )
-    for j in db.query(Job).order_by(Job.customer_id, Job.name).all():
+    for j in sorted(db.query(Job), key=lambda j: (j.customer_id, j.sort_key)):
         cust = j.customer.name if j.customer else ""
         writer.writerow(
             [
                 j.id,
                 cust,
                 j.name,
-                f"{cust}:{j.name}",
+                f"{cust}:{j.qb_path}",
                 j.job_number or "",
                 j.status,
                 j.job_type or "",
@@ -607,7 +607,7 @@ def export_sales_receipts(db: Session, date_from=None, date_to=None) -> str:
                     cls,
                     job,
                     i,
-                    ln.item.name if ln.item else "",
+                    ln.item.qb_path if ln.item else "",
                     ln.description or "",
                     ln.quantity,
                     _rate_text(ln.rate),

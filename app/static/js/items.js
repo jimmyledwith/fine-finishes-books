@@ -1,6 +1,6 @@
 /**
- * Item list — QB2003 supported a parent/sub-item tree with inherited
- * accounts. We skipped the hierarchy. Life is too short.
+ * Item list. An item can go under another (Interior, and under it Walls and
+ * Trim), as QB2003's subitems did: the list, sorted by name, is an outline.
  */
 const ItemsPage = {
     // "To reorder" (#261): the items at or under their reorder point, which
@@ -8,8 +8,11 @@ const ItemsPage = {
     // by default, and not drawn at all when nothing is short, so a company
     // that doesn't track stock sees nothing new.
     _reorderOnly: false,
-    // The search box (#445): name or code, over the list already loaded.
+    // The search box (#445), over the list already loaded: name, code,
+    // description or type. Beside it, one type only ('' for all).
     _query: '',
+    _typeFilter: '',
+    TYPES: ['product', 'service', 'labor', 'material'],
 
     // A count below zero (#642): the sale posted before the receiving bill
     // was entered. The list says it in a title; the item's own form, Adjust
@@ -21,14 +24,72 @@ const ItemsPage = {
         return `<div class="qty-below-zero-note" style="font-size:11px; color:var(--text-warning); margin-top:4px;">${count} on hand: more of this item has been sold than received. Enter the receiving bill, or adjust the count.</div>`;
     },
 
+    // ---- items under items ----------------------------------------------------
+    _all: [],             // the items in the list as last loaded
+    _closed: new Set(),   // items whose sub-items are folded away, this session
+
+    toggleBranch(id) {
+        if (ItemsPage._closed.has(id)) ItemsPage._closed.delete(id);
+        else ItemsPage._closed.add(id);
+        ListView.refresh('items-list');
+        document.querySelector(`#items-table [data-branch="${id}"]`)?.focus();
+    },
+
+    _under(id, items = ItemsPage._all) {
+        return items.filter(i => i.parent_item_id === id).flatMap(i => [i, ...ItemsPage._under(i.id, items)]);
+    },
+
+    confirmInactive(id) {
+        const n = ItemsPage._under(id).filter(i => i.is_active !== false).length;
+        return !n || confirm(`${n === 1 ? 'The item under it goes' : `The ${n} items under it go`} inactive too. Go ahead?`);
+    },
+
+    // An outline while the whole list shows by name; searched, narrowed to
+    // a type or sorted by another column it is a plain list, each item with
+    // the ones it is under.
+    _outlined() {
+        const state = _listSortState['items-list'];
+        return !ItemsPage._query.trim() && !ItemsPage._typeFilter && !ItemsPage._reorderOnly
+            && (!state || !state.sort || state.sort.column === 'name');
+    },
+
+    _folded(item, byId) {
+        for (let up = byId.get(item.parent_item_id); up; up = byId.get(up.parent_item_id)) if (ItemsPage._closed.has(up.id)) return true;
+        return false;
+    },
+
+    // The Name cell: fold button, indent and own name in the outline.
+    _nameHtml(item, byId, inactive) {
+        const mark = inactive ? ' <span class="badge badge-draft">inactive</span>' : '';
+        const nestedList = ItemsPage._all.some(i => i.parent_item_id);
+        // one whose parent is not in this list (Show: inactive) says where it goes
+        if (!nestedList || !ItemsPage._outlined() || (item.parent_item_id && !byId.has(item.parent_item_id))) {
+            return `<td><strong>${escapeHtml(item.path_name || item.name)}</strong>${mark}</td>`;
+        }
+        const depth = item.depth || 1;
+        const has = ItemsPage._all.some(i => i.parent_item_id === item.id);
+        const open = !ItemsPage._closed.has(item.id);
+        const fold = has
+            ? `<button type="button" class="btn-link item-fold" data-branch="${item.id}" aria-expanded="${open}" aria-label="${escapeHtml(`${open ? 'Hide' : 'Show'} what is under ${item.name}`)}"
+                style="background:none;border:0;padding:0;width:16px;cursor:pointer;color:var(--text-muted)" onclick="ItemsPage.toggleBranch(${item.id})">${open ? '&#9662;' : '&#9656;'}</button>`
+            : '<span style="display:inline-block;width:16px"></span>';
+        return `<td data-depth="${depth}" style="padding-left:${10 + 22 * (depth - 1)}px;">${fold}<span${has || depth === 1 ? ' style="font-weight:700"' : ''}>${escapeHtml(item.name)}</span>${mark}</td>`;
+    },
+
     _matches(item, query) {
+        if (ItemsPage._typeFilter && String(item.item_type || '').toLowerCase() !== ItemsPage._typeFilter) return false;
         const q = (query || '').trim().toLowerCase();
-        return !q || `${item.name || ''} ${item.code || ''}`.toLowerCase().includes(q);
+        return !q || `${item.path_name || item.name || ''} ${item.code || ''} ${item.description || ''} ${item.item_type || ''}`.toLowerCase().includes(q);
     },
 
     filter(query) {
         ItemsPage._query = query;
         // every page of the list, not only the one in view (#1647)
+        ListView.refresh('items-list');
+    },
+
+    setType(type) {
+        ItemsPage._typeFilter = type || '';
         ListView.refresh('items-list');
     },
 
@@ -40,6 +101,8 @@ const ItemsPage = {
     async render() {
         const all = await API.get(`/items${ActiveLists.query('items')}`);
         ActiveLists.remember('items', all);
+        ItemsPage._all = all;
+        const byId = new Map(all.map(i => [i.id, i]));
         let low = [];
         try { low = await API.get('/items/low-stock'); } catch (e) { low = []; }
         const lowById = Object.fromEntries(low.map(l => [l.id, l]));
@@ -57,7 +120,9 @@ const ItemsPage = {
                 </div>
             </div>
             <div class="toolbar">${ActiveLists.pickerHtml('items')} ${reorderBtn}
-                <input type="search" id="items-search" placeholder="Search name or code" aria-label="Search items by name or code" value="${escapeHtml(ItemsPage._query)}" oninput="ItemsPage.filter(this.value)"></div>`;
+                <input type="search" id="items-search" placeholder="Search name, code or description" aria-label="Search items by name, code or description" value="${escapeHtml(ItemsPage._query)}" oninput="ItemsPage.filter(this.value)">
+                <select id="items-type" aria-label="Type" data-no-search onchange="ItemsPage.setType(this.value)"><option value="">All types</option>${ItemsPage.TYPES.map(t =>
+                    `<option value="${t}"${t === ItemsPage._typeFilter ? ' selected' : ''}>${t[0].toUpperCase()}${t.slice(1)}</option>`).join('')}</select></div>`;
 
         if (reorderOnly && items.length === 0) {
             html += `<div class="empty-state"><p>Nothing to reorder in this list.</p></div>`;
@@ -72,13 +137,14 @@ const ItemsPage = {
             html += listViewHtml({
                 id: 'items-list',
                 tableId: 'items-table',
-                columns: ['Name', 'Code', 'Type', 'Description',
-                    { label: 'Rate', cls: 'amount' }, { label: 'Cost', cls: 'amount' }, { label: 'Qty on Hand', cls: 'amount' },
+                sort: { id: 'items-list', column: 'name', direction: 'asc', outline: { key: 'name', compare: Outline.compare } },
+                columns: [{ label: 'Name', key: 'name' }, { label: 'Code', key: 'code' }, { label: 'Type', key: 'item_type' }, { label: 'Description', key: 'description' },
+                    { label: 'Rate', cls: 'amount', key: 'rate' }, { label: 'Cost', cls: 'amount', key: 'cost' }, { label: 'Qty on Hand', cls: 'amount', key: 'quantity_on_hand' },
                     ...(reorderOnly ? [{ label: 'Reorder point', cls: 'amount' }, { label: 'Short by', cls: 'amount' }] : []),
                     'Actions'],
                 items,
                 // the search box (#445) keeps the rows it matches, on every page
-                match: item => ItemsPage._matches(item, ItemsPage._query),
+                match: item => ItemsPage._matches(item, ItemsPage._query) && !(ItemsPage._outlined() && ItemsPage._folded(item, byId)),
                 row: item => {
                     const short = lowById[item.id];
                     // A count below zero (#642): more sold than received, in the
@@ -99,7 +165,7 @@ const ItemsPage = {
                     // opened and made active again; the pickers leave it out.
                     const inactive = item.is_active === false;
                     return `<tr${inactive ? ' class="row--dim"' : ''} data-id="${Number(item.id)}">
-                    <td><strong>${escapeHtml(item.name)}</strong>${inactive ? ' <span class="badge badge-draft">inactive</span>' : ''}</td>
+                    ${ItemsPage._nameHtml(item, byId, inactive)}
                     <td>${escapeHtml(item.code || '')}</td>
                     <td>${statusBadge(item.item_type)}</td>
                     <td>${escapeHtml(item.description) || ''}</td>
@@ -158,6 +224,12 @@ const ItemsPage = {
             asset_account_id:'', avg_cost:0 };
         if (id) item = await API.get(`/items/${id}`);
 
+        // what it can go under: any item but itself and those below it
+        let others = [];
+        try { others = await API.get('/items?active_only=true'); } catch (e) { others = []; }
+        const below = id ? [id, ...ItemsPage._under(id, others).map(i => i.id)] : [];
+        const underOpts = ItemQuickAdd.underOptions(others, item.parent_item_id, below);
+
         const accounts = await API.get('/accounts');
         let refused = new Set();
         try { refused = new Set((await API.get('/items/refused-accounts')).map(r => Number(r.account_id))); } catch (e) { refused = new Set(); }
@@ -202,6 +274,8 @@ const ItemsPage = {
                             ${['service','product','material','labor'].map(t =>
                                 `<option value="${t}" ${item.item_type===t?'selected':''}>${t.charAt(0).toUpperCase()+t.slice(1)}</option>`).join('')}
                         </select></div>
+                    ${underOpts ? `<div class="form-group"><label>Goes under ${hint('Items under another show indented below it in the lists and pickers, and the item reports total them together. They are of the same type.', 'Goes under')}</label>
+                        <select name="parent_item_id" id="item-under-sel">${underOpts}</select></div>` : ''}
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description">${escapeHtml(item.description || '')}</textarea></div>
                     <div class="form-group"><label>Rate (sell price)</label>
@@ -291,6 +365,11 @@ const ItemsPage = {
         };
         if (typeSel) typeSel.addEventListener('change', syncFieldset);
         if (trackChk) trackChk.addEventListener('change', syncFieldset);
+        const underSel = document.getElementById('item-under-sel');
+        if (underSel) {
+            ItemQuickAdd.followType(underSel, typeSel);
+            underSel.addEventListener('change', () => ItemQuickAdd.followType(underSel, typeSel));
+        }
     },
 
     async save(e, id) {
@@ -316,6 +395,7 @@ const ItemsPage = {
             asset_account_id: trackInv && form.asset_account_id && form.asset_account_id.value
                 ? parseInt(form.asset_account_id.value) : null,
         };
+        if (form.parent_item_id) data.parent_item_id = form.parent_item_id.value ? parseInt(form.parent_item_id.value) : null;
         // Active/inactive is an edit (a new item is active).
         if (id && form.is_active) data.is_active = form.is_active.checked;
         // Initial quantity is only settable on create — backend recomputes

@@ -397,7 +397,10 @@ def test_the_purchase_pickers_ask_for_a_cost_account_and_the_sales_ones_do_not()
 def test_the_items_page_shows_and_searches_the_code():
     items = _src("items.js")
     # the shared list's columns (#1647): Name, then Code
-    assert "columns: ['Name', 'Code', 'Type'," in items
+    assert (
+        "columns: [{ label: 'Name', key: 'name' }, { label: 'Code', key: 'code' },"
+        in items
+    )
     assert 'id="items-search"' in items
     assert '<input name="code" maxlength="50"' in items
     assert "code: form.code.value.trim() || null" in items

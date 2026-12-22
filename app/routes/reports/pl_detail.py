@@ -56,7 +56,7 @@ def _job_name(db, job_id) -> Optional[str]:
     job = db.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    return job.name
+    return job.path_name
 
 
 @router.get("/profit-loss-detail")

@@ -183,7 +183,7 @@ def select_jobs(
         jobs,
         key=lambda j: (
             (j.customer.name.lower() if j.customer else ""),
-            j.name.lower(),
+            j.sort_key,
         ),
     )
 
@@ -304,7 +304,7 @@ _WIP_SUMMED_UNMEASURED = (
 def _blank_wip_row(job: Job) -> dict:
     row = {
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "customer_id": job.customer_id,
         "customer_name": _customer_name(job),
         "status": job.status,
@@ -330,7 +330,7 @@ def _unmeasured_wip_row(
     row.update(
         has_contract=True,
         excluded=True,
-        warning=f"{job.name}: no budget or forecast; nothing earned.",
+        warning=f"{job.path_name}: no budget or forecast; nothing earned.",
         contract_original=float(original),
         approved_change_orders=float(approved_cos),
         revised_contract=float(revised),
@@ -430,7 +430,7 @@ def wip_row(db: Session, job: Job, as_of: date) -> dict:
     )
     return {
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "customer_id": job.customer_id,
         "customer_name": _customer_name(job),
         "status": job.status,
@@ -516,7 +516,7 @@ def _wip_row_warnings(
         for s in sections.values():
             if s["budget"] > _ZERO and s["actual"] == _ZERO and not s["entered"]:
                 out.append(
-                    f"{job.name}: {s['label']} has a budget of "
+                    f"{job.path_name}: {s['label']} has a budget of "
                     f"{_money_text(s['budget'])} with no cost posted and no "
                     f"forecast entered, so {_money_text(s['ctc'])} counts as "
                     f"cost still to come on a job billed "
@@ -526,7 +526,7 @@ def _wip_row_warnings(
                 )
     if billed >= revised and retainage_out <= _ZERO and not _open_commitments(db, job):
         out.append(
-            f"{job.name}: billed in full, retainage collected and every "
+            f"{job.path_name}: billed in full, retainage collected and every "
             f"commitment closed, yet {_money_text(ctc)} of cost to complete "
             "remains. If the job is finished, enter 0 in the Cost-to-Complete "
             "Forecast, or close the job: a job closed on or before the "
@@ -551,7 +551,7 @@ def _forecast_dating_warnings(db: Session, jobs: list, rows: list, as_of: date):
         entered = _local_date(latest) if latest is not None else None
         if entered is not None and entered > as_of:
             out.append(
-                f"{job.name}: the cost-to-complete forecast was entered "
+                f"{job.path_name}: the cost-to-complete forecast was entered "
                 f"{entered.isoformat()}, after {as_of.isoformat()}; it has "
                 "no date, so today's figure is used and percent complete may "
                 "read high."
@@ -756,7 +756,7 @@ def _posted_rows(db: Session, transaction_id: int, rows: list[dict]) -> list[dic
         out.append(
             {
                 "job_id": jid,
-                "job_name": job.name if job else "No job",
+                "job_name": job.path_name if job else "No job",
                 "customer_name": _customer_name(job) if job else "",
                 "has_contract": True,
                 "under_billing": float(_q(f["under"])),
@@ -952,7 +952,7 @@ def ctc_forecast(db: Session, job: Job, as_of: Optional[date] = None) -> dict:
     )
     return {
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "customer_id": job.customer_id,
         "customer_name": _customer_name(job),
         "as_of": as_of.isoformat() if as_of else None,
@@ -1302,7 +1302,7 @@ def _ctc_job(db: Session, job: Job, as_of: date, tree: list) -> dict:
         strip(node)
     return {
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "customer_id": job.customer_id,
         "customer_name": _customer_name(job),
         "tree": tree_nodes,
@@ -1454,7 +1454,7 @@ def _co_job(db: Session, job: Job, as_of: date) -> dict:
     revised = _q(original + approved_changes) if original is not None else None
     return {
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "customer_id": job.customer_id,
         "customer_name": _customer_name(job),
         "contract": {
@@ -1568,7 +1568,7 @@ def buyout_report(
         rows.append(
             {
                 "job_id": job.id,
-                "job_name": job.name,
+                "job_name": job.path_name,
                 "customer_id": job.customer_id,
                 "customer_name": _customer_name(job),
                 "bid_estimate_id": data["bid_estimate_id"],
@@ -1901,7 +1901,7 @@ def _vendor_job(
             totals[k] += Decimal(str(r[k]))
     return {
         "job_id": job.id,
-        "job_name": job.name,
+        "job_name": job.path_name,
         "customer_id": job.customer_id,
         "customer_name": _customer_name(job),
         "rows": rows,
@@ -2098,7 +2098,7 @@ def commitment_status(
         out.append(
             {
                 "job_id": job.id,
-                "job_name": job.name,
+                "job_name": job.path_name,
                 "customer_id": job.customer_id,
                 "customer_name": _customer_name(job),
                 "rows": rows,

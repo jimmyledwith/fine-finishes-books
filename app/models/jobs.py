@@ -31,6 +31,12 @@ from sqlalchemy.orm import relationship
 
 from app.database import Base
 
+# How deep jobs go under a customer, as QuickBooks Desktop allows, and what
+# stands between the levels where a job's whole path is one line of text.
+# (A list or a picker shows the levels by indenting them instead.)
+MAX_JOB_DEPTH = 5
+JOB_PATH_SEP = " \u203a "
+
 JOB_STATUSES = ("pending", "awarded", "in_progress", "closed", "not_awarded")
 
 # The contract on the job (#552). A construction job can carry a contract — a
@@ -71,6 +77,9 @@ class Job(Base):
     customer_id = Column(
         Integer, ForeignKey("customers.id"), nullable=False, index=True
     )
+    # The job this one is under, of the same customer; None directly under
+    # the customer. Names are unique among the jobs under the same parent.
+    parent_job_id = Column(Integer, ForeignKey("jobs.id"), nullable=True, index=True)
     name = Column(String(200), nullable=False)
     job_number = Column(String(50), nullable=True)
     status = Column(String(20), nullable=False, default="in_progress")
@@ -130,6 +139,7 @@ class Job(Base):
     )
 
     customer = relationship("Customer", backref="jobs")
+    parent = relationship("Job", remote_side=[id], backref="sub_jobs")
     sov_lines = relationship(
         "SovLine",
         back_populates="job",
@@ -138,10 +148,43 @@ class Job(Base):
     )
 
     @property
+    def lineage(self) -> list["Job"]:
+        """The jobs from the top one down to this one, itself last. Stops at
+        a loop rather than running for ever, should a file ever hold one."""
+        out, seen, job = [], set(), self
+        while job is not None and job.id not in seen:
+            seen.add(job.id)
+            out.append(job)
+            job = job.parent
+        return out[::-1]
+
+    @property
+    def depth(self) -> int:
+        """1 for a job directly under the customer."""
+        return len(self.lineage)
+
+    @property
+    def path_name(self) -> str:
+        """The job's name with the jobs above it, for a line of text: "100
+        Sample St \u203a Exterior". A job directly under its customer is
+        its own name."""
+        return JOB_PATH_SEP.join(j.name for j in self.lineage)
+
+    @property
+    def qb_path(self) -> str:
+        """QuickBooks' spelling, for its files: "100 Sample St:Exterior"."""
+        return ":".join(j.name for j in self.lineage)
+
+    @property
+    def sort_key(self) -> tuple:
+        """Puts every job straight after the one it is under."""
+        return tuple(j.name.lower() for j in self.lineage)
+
+    @property
     def full_name(self) -> str:
         """ "Customer: Job" — how QuickBooks migrants expect to see it."""
         cust = self.customer.name if self.customer else ""
-        return f"{cust}: {self.name}" if cust else self.name
+        return f"{cust}: {self.path_name}" if cust else self.path_name
 
 
 class SovLine(Base):

@@ -83,7 +83,7 @@ def _remove_attachments(db: Session, entity_type: str, entity_id: int) -> None:
 def _waiver_out(w: IncomingLienWaiver, counts: dict) -> IncomingLienWaiverOut:
     out = IncomingLienWaiverOut.model_validate(w)
     out.vendor_name = w.vendor.name if w.vendor else None
-    out.job_name = w.job.name if w.job else None
+    out.job_name = w.job.path_name if w.job else None
     out.bill_number = w.bill.bill_number if w.bill else None
     out.po_number = w.purchase_order.po_number if w.purchase_order else None
     out.attachment_count = int(counts.get(w.id, 0))
@@ -262,7 +262,7 @@ def delete_incoming_lien_waiver(waiver_id: int, db: Session = Depends(get_db)):
 
 def _notice_out(n: LienNotice, counts: dict) -> LienNoticeOut:
     out = LienNoticeOut.model_validate(n)
-    out.job_name = n.job.name if n.job else None
+    out.job_name = n.job.path_name if n.job else None
     out.vendor_name = n.vendor.name if n.vendor else None
     out.subcontractor_name = n.subcontractor.name if n.subcontractor else None
     out.attachment_count = int(counts.get(n.id, 0))

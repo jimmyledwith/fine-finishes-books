@@ -197,7 +197,7 @@ const FieldTickets = {
         return '<option value="">—</option>'
             + (FieldTickets._employees.length ? `<optgroup label="Employees">${FieldTickets._employees.map(e => o(`emp:${e.id}`, `${e.first_name} ${e.last_name}`)).join('')}</optgroup>` : '')
             + (FieldTickets._equipment.length ? `<optgroup label="Equipment">${FieldTickets._equipment.map(q => o(`eq:${q.id}`, q.name)).join('')}</optgroup>` : '')
-            + (FieldTickets._items.length ? `<optgroup label="Items">${FieldTickets._items.map(it => o(`item:${it.id}`, it.name)).join('')}</optgroup>` : '');
+            + (FieldTickets._items.length ? `<optgroup label="Items">${FieldTickets._items.map(it => o(`item:${it.id}`, it.path_name || it.name)).join('')}</optgroup>` : '');
     },
 
     lineRowHtml(line, i, kind, d) {

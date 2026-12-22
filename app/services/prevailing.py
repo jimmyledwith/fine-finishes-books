@@ -297,7 +297,7 @@ def figure(db: Session, emp, entries, own_rate) -> Optional[PrevailingPay]:
         if reg + ot + dt <= 0:
             continue
         job = db.get(Job, te.job_id)
-        where = f"{name}'s time on {te.date.isoformat()} on {job.name}"
+        where = f"{name}'s time on {te.date.isoformat()} on {job.path_name}"
         cid = te.union_classification_id
         if cid is None:
             mem = remembered(db, emp.id, te.job_id)
@@ -344,7 +344,7 @@ def figure(db: Session, emp, entries, own_rate) -> Optional[PrevailingPay]:
         item = {
             "time_entry_id": te.id,
             "job_id": te.job_id,
-            "job_name": job.name,
+            "job_name": job.path_name,
             "work_date": te.date,
             "local_id": det.id,
             "local_name": det.name,
@@ -502,7 +502,7 @@ def _gaps(db, emp, entries, union, sheets: _Sheets) -> list[str]:
             if key not in seen:
                 seen.add(key)
                 out.append(
-                    f"{emp.full_name}: {job.name} follows the wage determination "
+                    f"{emp.full_name}: {job.path_name} follows the wage determination "
                     f"{det.name}, which has no classification named "
                     f"{ucls.name if ucls else 'as the entry'}, so the home "
                     "sheet's pay was not compared with it. Choose the "
@@ -544,7 +544,7 @@ def _gaps(db, emp, entries, union, sheets: _Sheets) -> list[str]:
             continue
         seen.add(key)
         out.append(
-            f"{emp.full_name}: on {job.name} the wage determination {det.name} "
+            f"{emp.full_name}: on {job.path_name} the wage determination {det.name} "
             f"pays {dcls.name} {_rate_words(det_wage)} plus "
             f"{_rate_words(det_fringe)} fringes, {_rate_words(det_wage + det_fringe)}"
             f" an hour; the home sheet paid {line['classification_name']} "
@@ -700,7 +700,7 @@ def earning_lines(stub) -> list[dict]:
             parts.append(f"{_hours(g['overtime'])} OT")
         if g["doubletime"]:
             parts.append(f"{_hours(g['doubletime'])} DT")
-        on = f", {job.name}" if job else ""
+        on = f", {job.path_name}" if job else ""
         lines.append(
             {
                 "label": (

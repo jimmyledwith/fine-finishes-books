@@ -113,6 +113,8 @@ const ActiveLists = {
             if (k.money && Math.abs(open) >= 0.005
                 && !confirm(`${name} has ${formatCurrency(open)} open. Make this ${k.noun()} inactive anyway? `
                     + 'Its documents stay as they are; it only leaves the pickers.')) return;
+            if (kind === 'jobs' && !JobsPage.confirmInactive(id)) return;
+            if (kind === 'items' && !ItemsPage.confirmInactive(id)) return;
             if (k.payroll && !confirm(`Make ${name} inactive? An inactive employee isn't included in new pay runs.`)) return;
         }
         try {

@@ -39,9 +39,11 @@ from app.services.iif_common import (
     IIF_TO_DETAIL_TYPE,
     IIF_TO_ITEM_TYPE,
 )
+from app.models.jobs import MAX_JOB_DEPTH
+from app.services.item_tree import find_item, find_item_at, make_parents
 from app.services.jobs_service import (
     find_customer,
-    find_job,
+    job_levels,
     find_sub_customer,
     nested_customer_job,
     resolve_customer_and_job,
@@ -246,13 +248,12 @@ def _named(db: Session, model, name: str):
 
 
 def _nested_name_warning(name: str, sub_customers: bool) -> str:
-    """How a "A:B:C" name is flattened (#638 review): one level deep, said
-    in the import result rather than silently."""
-    parent_name, child = split_customer_job(name)
-    what = "sub-customer" if sub_customers else "job"
+    """A name with more levels than jobs have here: said in the import
+    result rather than shortened silently."""
+    _parent, child = split_customer_job(name)
     return (
-        f"Customer '{name}' has more than one level; imported as "
-        f"'{parent_name}' with {what} '{child}' (one level deep)"
+        f"Customer '{name}' has more than {MAX_JOB_DEPTH} levels under the "
+        f"customer; its last levels are kept as one job, '{job_levels(child)[-1]}'"
     )
 
 
@@ -901,7 +902,7 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
             if existing:
                 sp.rollback()
                 continue
-            # "A:B:C" keeps one level, and the result says so (#638 review)
+            # deeper than jobs go: the result says so
             _warn_nested_name(warnings, name, sub_customers)
 
             # A "Customer:Job" list row is a job, not a customer: create the
@@ -912,13 +913,13 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
             if job_name:
                 parent = find_customer(db, parent_name)
                 if parent and (
-                    find_job(db, parent.id, job_name)
+                    resolve_customer_and_job(db, name, create=False)[1]
                     or find_sub_customer(db, parent.id, job_name)
                 ):
                     # already here: a re-import counted it as imported again
                     sp.rollback()
                     continue
-                if sub_customers:
+                if sub_customers and split_customer_job(job_name)[1] is None:
                     if not parent:
                         parent = Customer(name=parent_name[:200], is_active=True)
                         db.add(parent)
@@ -931,8 +932,10 @@ def import_customers(db: Session, rows: list, sub_customers: bool = False) -> di
                     db.add(sub)
                     db.flush()
                 else:
-                    _customer, _job = resolve_customer_and_job(db, name)
-                    # a new job, as find_job above said; its customer
+                    _customer, _job = resolve_customer_and_job(
+                        db, name, sub_customers=sub_customers
+                    )
+                    # a new job, as the look-up above said; its customer
                     # stays as it is
                     if _job is not None and _hidden(row):
                         _job.is_active = False
@@ -1007,9 +1010,11 @@ def import_vendors(db: Session, rows: list) -> dict:
 
 
 def import_items(db: Session, rows: list) -> dict:
-    """Import item rows from IIF."""
+    """Import item rows from IIF. "Interior:Walls" is Walls under Interior,
+    which is made when the file names it only there (or later on)."""
     imported = 0
     errors = []
+    made: set[int] = set()  # parents made for an item, not yet read themselves
 
     for i, row in enumerate(rows):
         sp = db.begin_nested()
@@ -1020,8 +1025,8 @@ def import_items(db: Session, rows: list) -> dict:
                 sp.rollback()
                 continue
 
-            existing = db.query(Item).filter(Item.name == name).first()
-            if existing:
+            existing = find_item_at(db, name)
+            if existing and existing.id not in made:
                 sp.rollback()
                 continue
 
@@ -1038,8 +1043,10 @@ def import_items(db: Session, rows: list) -> dict:
 
             taxable = row.get("TAXABLE", "").strip().upper()
 
-            item = Item(
-                name=name,
+            parent, own_name, parents = make_parents(db, name, item_type)
+            fields = dict(
+                name=own_name,
+                parent_item_id=parent.id if parent else None,
                 item_type=item_type,
                 description=row.get("DESC", "").strip() or None,
                 rate=_parse_decimal(row.get("PRICE", "")),
@@ -1049,9 +1056,16 @@ def import_items(db: Session, rows: list) -> dict:
                 # QuickBooks' discount item takes a negative price (#639)
                 allows_negative_price=(iif_type == "DISC"),
             )
-            db.add(item)
+            if existing:
+                # its own row, after an item under it had it made
+                for key, value in fields.items():
+                    setattr(existing, key, value)
+                made.discard(existing.id)
+            else:
+                db.add(Item(**fields))
             db.flush()
             sp.commit()
+            made.update(p.id for p in parents)
             imported += 1
 
         except Exception as e:
@@ -1866,7 +1880,7 @@ def _import_invoice(
         item_id = None
         item_name = spl.get("INVITEM", "").strip()
         if item_name:
-            item = db.query(Item).filter(Item.name == item_name).first()
+            item = find_item(db, item_name)
             if item:
                 item_id = item.id
 
@@ -2305,7 +2319,7 @@ def _import_estimate(
         item_id = None
         item_name = spl.get("INVITEM", "").strip()
         if item_name:
-            item = db.query(Item).filter(Item.name == item_name).first()
+            item = find_item(db, item_name)
             if item:
                 item_id = item.id
 
@@ -2666,16 +2680,9 @@ def validate_iif(content: str) -> dict:
             report["customer_job_names"] += 1
             name = row["NAME"].strip()
             if nested_customer_job(name):
-                # "A:B:C": one level is kept, and the person is told
-                # before importing (#638 review)
-                parent_name, child = split_customer_job(name)
+                # deeper than jobs go: the person is told before importing
                 report["nested_customer_job_names"].append(name)
-                report["warnings"].append(
-                    f"Customer '{name}' has more than one level (a sub-job, "
-                    f"or a sub-customer under a sub-customer); it will be "
-                    f"imported as '{parent_name}' with job or sub-customer "
-                    f"'{child}' (one level deep)"
-                )
+                report["warnings"].append(_nested_name_warning(name, False))
 
     # Validate vendors
     for i, row in enumerate(parsed.get("VEND", [])):

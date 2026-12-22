@@ -311,7 +311,7 @@ const CustomersPage = {
                     `<table class="data-table" style="font-size:12px">
                         <thead><tr><th scope="col">${T('Job')}</th><th scope="col">Status</th><th scope="col" class="amount">Contract</th><th scope="col" class="actions">Actions</th></tr></thead>
                         <tbody>${jobs.map(j => `<tr style="cursor:pointer" onclick="JobsPage.showDetails(${j.id})">
-                            <td>${escapeHtml(j.name)}${j.job_number ? ` <span style="color:var(--text-muted)">#${escapeHtml(j.job_number)}</span>` : ''}</td>
+                            <td${(j.depth || 1) > 1 ? ` style="padding-left:${8 + 16 * (j.depth - 1)}px"` : ''}>${escapeHtml(j.name)}${j.job_number ? ` <span style="color:var(--text-muted)">#${escapeHtml(j.job_number)}</span>` : ''}</td>
                             <td>${escapeHtml((window.JobsPage && JobsPage.STATUS_LABELS[j.status]) || j.status)}${j.is_active ? '' : ' <span style="color:var(--text-muted)">(inactive)</span>'}</td>
                             <td class="amount">${j.contract_amount ? formatCurrency(j.contract_amount) : ''}</td>
                             <td class="actions"><a href="#" onclick="event.preventDefault();event.stopPropagation();closeModal({ keepAddress: true });JobsPage.showForm(${j.id})">Edit</a></td>

@@ -856,7 +856,7 @@ const SettingsPage = {
         const jobCostItems = (Array.isArray(loadedItems) ? loadedItems : [])
             .filter(i => !i.is_discount && !i.track_inventory);
         const jobCostItemOptions = (picked) => '<option value="">None (the panel asks)</option>'
-            + jobCostItems.map(i => `<option value="${i.id}" ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
+            + jobCostItems.map(i => `<option value="${i.id}"${ItemQuickAdd.nest(i)} ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         // the payroll posting pickers (#620); a failed load says so in place
         const payrollAccounts = await API.get('/settings/payroll-accounts').catch(() => null);
         // what the books hold; the closing date's state line describes this

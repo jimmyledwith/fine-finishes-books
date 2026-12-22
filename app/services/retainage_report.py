@@ -263,7 +263,7 @@ def retainage_report(
 
     # (id, name, customer name) of every job the report lists
     listed: list[tuple[Optional[int], str, str]] = [
-        (j.id, j.name, _customer_name(j)) for j in jobs
+        (j.id, j.path_name, _customer_name(j)) for j in jobs
     ]
     if whole_company:
         listed.append((None, "No job", ""))

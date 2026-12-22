@@ -948,6 +948,19 @@ def _qty_text(value) -> str:
     return text if text != "-0" else "0"
 
 
+def _item_rows(data: dict) -> list[dict]:
+    """The rows of Sales or Purchases by Item: the outline when items have
+    items under them, each name indented under the one above it."""
+    return [
+        dict(r, item_name="\u00a0" * 4 * (r["depth"] - 1) + r["item_name"])
+        for r in data.get("tree") or []
+    ] or data["items"]
+
+
+def _total_style(row: dict) -> dict:
+    return {"style": "subtotal"} if row.get("is_total") else {}
+
+
 def sales_by_item_csv(data: dict, company: str) -> str:
     """Item | Type | Quantity | Amount | Avg price | COGS | Gross margin |
     Margin %, one row per item with a "No item" row last, on the cash basis
@@ -970,7 +983,7 @@ def sales_by_item_csv(data: dict, company: str) -> str:
             "Margin %",
         ]
     )
-    for r in data["items"]:
+    for r in _item_rows(data):
         w.writerow(
             [
                 r["item_name"],
@@ -1131,7 +1144,7 @@ def purchases_by_item_csv(data: dict, company: str) -> str:
     w = _SafeWriter(out)
     _preamble(w, company, "Purchases by Item", _range(data))
     w.writerow(["Item", "Type", "Quantity", "Amount", "Avg cost"])
-    for r in data["items"]:
+    for r in _item_rows(data):
         w.writerow(
             [
                 r["item_name"],
@@ -1166,7 +1179,7 @@ def sales_by_item_sections(data: dict) -> list[dict]:
         "Margin %",
     ]
     rows = []
-    for r in data["items"]:
+    for r in _item_rows(data):
         rows.append(
             {
                 "cells": [
@@ -1186,7 +1199,8 @@ def sales_by_item_sections(data: dict) -> list[dict]:
                         else ""
                     ),
                     f"{r['margin_pct']:.1f}%" if r["margin_pct"] is not None else "",
-                ]
+                ],
+                **_total_style(r),
             }
         )
     # cash basis: the money not yet applied, outside the items (W-194)
@@ -1235,7 +1249,7 @@ def purchases_by_item_sections(data: dict) -> list[dict]:
     """Purchases by Item as report_pdf.html sections (one section)."""
     columns = ["Item", "Type", "Qty", "Amount", "Avg cost"]
     rows = []
-    for r in data["items"]:
+    for r in _item_rows(data):
         rows.append(
             {
                 "cells": [
@@ -1248,7 +1262,8 @@ def purchases_by_item_sections(data: dict) -> list[dict]:
                         if r["average_cost"] is not None
                         else ""
                     ),
-                ]
+                ],
+                **_total_style(r),
             }
         )
     rows.append(

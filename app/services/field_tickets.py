@@ -642,7 +642,7 @@ def ticket_out(db: Session, t: FieldTicket) -> dict:
                 "equipment_id": ln.equipment_id,
                 "equipment_name": ln.equipment.name if ln.equipment else None,
                 "item_id": ln.item_id,
-                "item_name": ln.item.name if ln.item else None,
+                "item_name": ln.item.path_name if ln.item else None,
                 "po_line_id": ln.po_line_id,
                 "description": ln.description,
                 "quantity": float(_d(ln.quantity)),
@@ -804,7 +804,7 @@ def field_ticket_log(
         out.append(
             {
                 "job_id": job.id,
-                "job_name": job.name,
+                "job_name": job.path_name,
                 "customer_id": job.customer_id,
                 "customer_name": _customer_name(job),
                 "rows": rows,

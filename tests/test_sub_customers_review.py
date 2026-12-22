@@ -616,59 +616,45 @@ DEEP_IIF = (
 )
 
 
-def test_a_three_level_name_is_reported_and_flattened_out_loud(
-    client, db_session, seed_accounts
-):
+def test_a_three_level_name_keeps_its_levels(client, db_session, seed_accounts):
+    """As sub-customers, the first level is the sub-customer and the rest is
+    a job under it; the invoice follows both, and nothing is flattened."""
     r = client.post(
         "/api/iif/validate",
         files={"file": ("deep.iif", DEEP_IIF.encode("utf-8"), "text/plain")},
     )
     assert r.status_code == 200, r.text
-    report = r.json()
-    assert report["customer_job_names"] == 1
-    assert report["nested_customer_job_names"] == ["Maple St:Unit 4B:Bedroom"]
-    assert any(
-        "Maple St:Unit 4B:Bedroom' has more than one level" in w
-        and "'Maple St' with job or sub-customer 'Unit 4B:Bedroom'" in w
-        for w in report["warnings"]
-    ), report["warnings"]
+    assert r.json()["customer_job_names"] == 1
+    assert r.json()["nested_customer_job_names"] == []
 
     r = _import(client, DEEP_IIF, sub_customers="true")
     assert r.status_code == 200, r.text
-    assert r.json()["warnings"] == [
-        "Customer 'Maple St:Unit 4B:Bedroom' has more than one level; imported "
-        "as 'Maple St' with sub-customer 'Unit 4B:Bedroom' (one level deep)"
-    ]
+    assert r.json()["warnings"] == []
     maple = db_session.query(Customer).filter(Customer.name == "Maple St").one()
     sub = (
         db_session.query(Customer).filter(Customer.parent_customer_id == maple.id).one()
     )
-    assert sub.name == "Unit 4B:Bedroom" and sub.phone == "555-0104"
+    room = db_session.query(Job).one()
+    assert (sub.name, room.name, room.customer_id) == ("Unit 4B", "Bedroom", sub.id)
     inv = db_session.query(Invoice).filter(Invoice.invoice_number == "2001").one()
-    assert inv.customer_id == sub.id
+    assert (inv.customer_id, inv.job_id) == (sub.id, room.id)
 
 
-def test_a_three_level_name_as_a_job_says_so_too(client, db_session, seed_accounts):
+def test_a_three_level_name_as_jobs_nests_and_too_many_says_so(
+    client, db_session, seed_accounts
+):
     r = _import(client, DEEP_IIF)
     assert r.status_code == 200, r.text
-    assert r.json()["warnings"] == [
-        "Customer 'Maple St:Unit 4B:Bedroom' has more than one level; imported "
-        "as 'Maple St' with job 'Unit 4B:Bedroom' (one level deep)"
-    ]
-    assert db_session.query(Job).filter(Job.name == "Unit 4B:Bedroom").count() == 1
-    # said once per import, however many rows name it, on a re-import too
-    r = _import(client, DEEP_IIF.replace("2001", "2002"))
+    assert r.json()["warnings"] == []
+    room = db_session.query(Job).filter(Job.name == "Bedroom").one()
+    assert room.qb_path == "Unit 4B:Bedroom"
+    # deeper than jobs go: the last levels stay one name, said once
+    deep = DEEP_IIF.replace("Bedroom", "A:B:C:D:E").replace("2001", "2003")
+    r = _import(client, deep)
     assert len(r.json()["warnings"]) == 1
-    # a transaction alone naming three levels is said as well
-    text = "\n".join(
-        line for line in DEEP_IIF.splitlines() if not line.startswith("CUST")
-    )
-    r = _import(client, text.replace("Bedroom", "Closet").replace("2001", "2003"))
-    assert r.status_code == 200, r.text
-    assert r.json()["warnings"] == [
-        "Customer 'Maple St:Unit 4B:Closet' has more than one level; imported "
-        "as 'Maple St' with job 'Unit 4B:Closet' (one level deep)"
-    ]
+    assert "more than 5 levels" in r.json()["warnings"][0]
+    last = db_session.query(Job).filter(Job.name == "D - E").one()
+    assert last.depth == 5
 
 
 # ── 6. duplicates: siblings and top-level names ─────────────────────────

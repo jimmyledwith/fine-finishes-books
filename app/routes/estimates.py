@@ -145,14 +145,14 @@ def _void_blocker(db: Session, estimate: Estimate) -> Optional[str]:
         job = db.get(Job, sov.job_id) if sov is not None else None
     if job is not None:
         return (
-            f"Estimate {number} is the contract of {job.name}, and its schedule "
+            f"Estimate {number} is the contract of {job.path_name}, and its schedule "
             "of values and pay applications are built on it, so it can't be "
             "voided."
         )
     budget = db.query(JobBudget).filter(JobBudget.estimate_id == estimate.id).first()
     if budget is not None:
         job = db.get(Job, budget.job_id)
-        name = job.name if job is not None else "its job"
+        name = job.path_name if job is not None else "its job"
         return (
             f"Estimate {number} is the budget of {name}: accepting it set the "
             "budget that change orders build on, so it can't be voided."
@@ -331,7 +331,7 @@ def _estimate_response(est: Estimate) -> EstimateResponse:
     if est.customer:
         resp.customer_name = est.customer.name
     if est.job is not None:
-        resp.job_name = est.job.name
+        resp.job_name = est.job.path_name
         resp.job_site_address = est.job.site_address
     by_line = {ln.id: ln for ln in est.lines}
     for line_resp in resp.lines:

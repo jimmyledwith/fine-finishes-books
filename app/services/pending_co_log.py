@@ -215,7 +215,7 @@ def pending_change_order_log(
         out_jobs.append(
             {
                 "job_id": job.id,
-                "job_name": job.name,
+                "job_name": job.path_name,
                 "customer_id": job.customer_id,
                 "customer_name": _customer_name(job),
                 "rows": rows,

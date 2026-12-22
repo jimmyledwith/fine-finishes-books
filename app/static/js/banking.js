@@ -2195,7 +2195,7 @@ const BankingPage = {
         const moneyIn = parseFloat(t.amount) > 0;
         const jobs = BankingPage._jobs || [];
         if (jobs.length) {
-            const opts = jobs.map(j => `<option value="${j.id}" data-customer="${j.customer_id}"${sel(j.id, or(t.pick_job_id, t.rule_job_id))}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
+            const opts = jobs.map(j => `<option value="${j.id}"${JobPicker.nest(j)} data-customer="${j.customer_id}"${sel(j.id, or(t.pick_job_id, t.rule_job_id))}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
             const bind = moneyIn ? ` data-customer-select="rv-customer-${t.id}"` : '';
             html += `<select id="rv-job-${t.id}" class="review-job" data-write data-no-search${bind} aria-label="${T('Job')}, line ${t.id}" style="${small}" ${save}><option value="">${Terms.text('— No job —')}</option>${opts}</select>`;
             html += BankingPage._reviewCostHtml(t, or(t.pick_job_id, t.rule_job_id), small, save);
@@ -2324,7 +2324,7 @@ const BankingPage = {
         }
         const jobs = BankingPage._jobs || [];
         if (jobs.length) {
-            const opts = jobs.map(j => `<option value="${j.id}">${escapeHtml(j.full_name || j.name)}</option>`).join('');
+            const opts = jobs.map(j => `<option value="${j.id}"${JobPicker.nest(j)}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
             html += `<select id="bulk-job" data-write data-no-search aria-label="${T('Job')} for the ticked lines" style="${small}"><option value="">${T('Job')}…</option>${opts}</select>`;
         }
         html += `<input type="text" id="bulk-vendor" data-write list="review-vendors" autocomplete="off" aria-label="Vendor for the ticked money-out lines" placeholder="Vendor (money out)" style="${small}">`;

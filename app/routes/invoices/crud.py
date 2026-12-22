@@ -166,7 +166,7 @@ def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     for line in resp.lines:
         item = items.get(line.id)
         if item is not None:
-            line.item_name = item.name
+            line.item_name = item.path_name
             line.item_code = item.code
     fill_last_emailed(db, [resp])
     return resp

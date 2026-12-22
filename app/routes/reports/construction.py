@@ -1358,9 +1358,14 @@ def _unbilled_words(data: dict) -> str:
 
 
 def _job_profitability_grid(data: dict) -> dict:
+    # the outline when jobs have jobs under them, its names indented
+    rows = [
+        dict(r, job_name="\u00a0\u00a0\u00a0\u00a0" * (r["depth"] - 1) + r["job_name"])
+        for r in data.get("tree") or []
+    ] or data["jobs"]
     return {
         "columns": _JOB_PROFIT_COLUMNS,
-        "rows": data["jobs"],
+        "rows": rows,
         "totals": {
             "income": data["total_income"],
             "total_costs": data["total_costs"],
@@ -1384,7 +1389,10 @@ def job_profitability_pdf(
     cols = grid["columns"]
     t = terms_from_db(db)
     rows = [
-        {"cells": [_pdf_cell(r.get(c["key"]), c["kind"]) for c in cols]}
+        {
+            "cells": [_pdf_cell(r.get(c["key"]), c["kind"]) for c in cols],
+            **({"style": "subtotal"} if r.get("is_total") else {}),
+        }
         for r in grid["rows"]
     ]
     totals = grid["totals"]

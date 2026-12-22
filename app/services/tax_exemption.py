@@ -159,13 +159,15 @@ def _certificate_sentence(db: Session, customer, as_of, job_id, exempt):
         if customer is None or exempt is False or not job_exempt(job):
             return None
         if not job.exempt_certificate_number:
-            return said("No exemption certificate is on file for the job {}.", job.name)
+            return said(
+                "No exemption certificate is on file for the job {}.", job.path_name
+            )
         expires = job.exempt_certificate_expires
         if expires is None or expires >= when:
             return None
         return said(
             "The exemption certificate for the job {} expired on {}.",
-            job.name,
+            job.path_name,
             _day_words(expires),
         )
     expiries = [

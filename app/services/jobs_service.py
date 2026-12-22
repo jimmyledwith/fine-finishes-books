@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounts import Account, AccountType
 from app.models.contacts import Customer
-from app.models.jobs import Job
+from app.models.jobs import JOB_PATH_SEP, MAX_JOB_DEPTH, Job
 from app.models.transactions import Transaction, TransactionLine
 from app.services import cash_basis
 from app.services.terminology import Terms, said, terms_from_db
@@ -25,9 +25,9 @@ NO_JOB_LABEL = "No job"
 def split_customer_job(name: str) -> tuple[str, Optional[str]]:
     """QuickBooks' "Customer:Job" → ("Customer", "Job").
 
-    Only the first colon splits; a Desktop sub-job "A:B:C" becomes job
-    "B:C" under customer "A" — one level of flattening is honest, and
-    sub-jobs are rare. No colon → (name, None).
+    Only the first colon splits; a Desktop sub-job "A:B:C" is the path
+    "B:C" under customer "A", which find_job_path and get_or_create_job_path
+    read level by level. No colon → (name, None).
     """
     raw = (name or "").strip()
     if ":" not in raw:
@@ -40,12 +40,11 @@ def split_customer_job(name: str) -> tuple[str, Optional[str]]:
 
 
 def nested_customer_job(name: str) -> bool:
-    """Whether a QuickBooks name has more than one level ("A:B:C": a
-    sub-job, or a sub-customer under a sub-customer). split_customer_job
-    keeps one level, so the import flattens it to "A" with "B:C" under it,
-    and says so (#638 review) rather than silently."""
-    _cust, child = split_customer_job(name)
-    return bool(child) and split_customer_job(child)[1] is not None
+    """Whether a QuickBooks name goes deeper than jobs do here (more than
+    MAX_JOB_DEPTH levels under the customer): its last levels are kept as
+    one name, and the import says so rather than doing it silently."""
+    _cust, path = split_customer_job(name)
+    return len([p for p in (path or "").split(":") if p.strip()]) > MAX_JOB_DEPTH
 
 
 def find_customer(db: Session, name: str) -> Optional[Customer]:
@@ -87,28 +86,161 @@ def find_sub_customer(db: Session, parent_id: int, name: str) -> Optional[Custom
     return row
 
 
-def find_job(db: Session, customer_id: int, name: str) -> Optional[Job]:
-    """Exact, then case-insensitive match within one customer."""
+def find_job(
+    db: Session, customer_id: int, name: str, parent_job_id: Optional[int] = None
+) -> Optional[Job]:
+    """Exact, then case-insensitive match among one customer's jobs under
+    the same parent (None: directly under the customer)."""
     if not name:
         return None
-    row = db.query(Job).filter(Job.customer_id == customer_id, Job.name == name).first()
+    q = db.query(Job).filter(
+        Job.customer_id == customer_id,
+        (
+            Job.parent_job_id.is_(None)
+            if parent_job_id is None
+            else Job.parent_job_id == parent_job_id
+        ),
+    )
+    row = q.filter(Job.name == name).first()
     if not row:
-        row = (
-            db.query(Job)
-            .filter(Job.customer_id == customer_id, Job.name.ilike(name))
-            .first()
-        )
+        # not ilike: a % or _ in a job's name is that character
+        row = q.filter(sqlfunc.lower(Job.name) == name.lower()).first()
     return row
 
 
-def get_or_create_job(db: Session, customer_id: int, name: str) -> Job:
-    row = find_job(db, customer_id, name)
+def get_or_create_job(
+    db: Session, customer_id: int, name: str, parent_job_id: Optional[int] = None
+) -> Job:
+    row = find_job(db, customer_id, name, parent_job_id)
     if row:
         return row
-    row = Job(customer_id=customer_id, name=name.strip()[:200])
+    row = Job(
+        customer_id=customer_id, name=name.strip()[:200], parent_job_id=parent_job_id
+    )
     db.add(row)
     db.flush()
     return row
+
+
+def job_levels(path: str) -> list[str]:
+    """QuickBooks' "B:C:D" as its levels, ["B", "C", "D"]. Past
+    MAX_JOB_DEPTH the rest stays in the last name, a " - " for each colon."""
+    parts = [p.strip() for p in (path or "").split(":") if p.strip()]
+    if len(parts) > MAX_JOB_DEPTH:
+        head, tail = parts[: MAX_JOB_DEPTH - 1], parts[MAX_JOB_DEPTH - 1 :]
+        parts = head + [" - ".join(tail)]
+    return parts
+
+
+def find_job_path(db: Session, customer_id: int, path: str) -> Optional[Job]:
+    """The job a QuickBooks "B:C:D" names. A job whose own name is the whole
+    path (books imported before jobs had levels) still answers to it."""
+    flat = find_job(db, customer_id, (path or "").strip())
+    if flat:
+        return flat
+    job = None
+    for name in job_levels(path):
+        job = find_job(db, customer_id, name, job.id if job else None)
+        if job is None:
+            return None
+    return job
+
+
+def get_or_create_job_path(db: Session, customer_id: int, path: str) -> Job:
+    """The job a QuickBooks "B:C:D" names, each level found or made."""
+    found = find_job_path(db, customer_id, path)
+    if found:
+        return found
+    job = None
+    for name in job_levels(path):
+        job = get_or_create_job(db, customer_id, name, job.id if job else None)
+    return job
+
+
+# --- Jobs under jobs ---------------------------------------------------------
+
+
+def _children_map(db: Session) -> dict[int, list[int]]:
+    kids: dict[int, list[int]] = {}
+    for job_id, parent_id in db.query(Job.id, Job.parent_job_id).filter(
+        Job.parent_job_id.isnot(None)
+    ):
+        kids.setdefault(parent_id, []).append(job_id)
+    return kids
+
+
+def with_sub_jobs(db: Session, job_ids) -> list[int]:
+    """These jobs and every job under them, each once. The one place a
+    parent's figures learn what they include."""
+    kids = _children_map(db)
+    out, todo, seen = [], list(job_ids), set()
+    while todo:
+        job_id = todo.pop(0)
+        if job_id in seen:
+            continue
+        seen.add(job_id)
+        out.append(job_id)
+        todo.extend(kids.get(job_id, []))
+    return out
+
+
+def _height(db: Session, job_id: int) -> int:
+    """How many levels the job and what is under it take up."""
+    kids = _children_map(db)
+    height, level, seen = 0, [job_id], set()
+    while level:
+        height += 1
+        seen.update(level)
+        level = [k for j in level for k in kids.get(j, []) if k not in seen]
+    return height
+
+
+def check_parent_job(
+    db: Session, customer_id: int, parent_job_id: Optional[int], job=None
+) -> None:
+    """A job goes under another job of the same customer, never under itself
+    or a job below it, and no deeper than MAX_JOB_DEPTH."""
+    if parent_job_id is None:
+        return
+    parent = db.get(Job, parent_job_id)
+    if parent is None:
+        raise HTTPException(
+            status_code=404, detail="The job to put it under was not found"
+        )
+    if parent.customer_id != customer_id:
+        raise HTTPException(
+            status_code=400,
+            detail=said(
+                "{} belongs to a different customer. Pick one of this customer's jobs.",
+                parent.path_name,
+            ),
+        )
+    if job is not None and parent_job_id in with_sub_jobs(db, [job.id]):
+        raise HTTPException(
+            status_code=400,
+            detail=said("{} can't go under itself or a job below it.", job.name),
+        )
+    height = _height(db, job.id) if job is not None else 1
+    if parent.depth + height > MAX_JOB_DEPTH:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Jobs go {MAX_JOB_DEPTH} levels deep under a customer; this would "
+                f"make {parent.depth + height}."
+            ),
+        )
+
+
+def follow_active(db: Session, job: Job) -> None:
+    """A job made inactive takes the jobs under it along; one made active
+    brings back the jobs above it, so no active job is out of sight."""
+    if job.is_active:
+        for above in job.lineage[:-1]:
+            above.is_active = True
+        return
+    below = [j for j in with_sub_jobs(db, [job.id]) if j != job.id]
+    for sub in db.query(Job).filter(Job.id.in_(below)):
+        sub.is_active = False
 
 
 def resolve_customer_and_job(
@@ -146,19 +278,26 @@ def resolve_customer_and_job(
         db.flush()
     if not job_name:
         return customer, None
+    # "Parent:Sub:Job": the first level may be a sub-customer, on file or
+    # made one, and the rest are jobs under it.
+    first, rest = split_customer_job(job_name)
     sub = find_sub_customer(db, customer.id, job_name)
     if sub:
         return sub, None
-    job = find_job(db, customer.id, job_name)
-    if not job and create and sub_customers:
-        sub = Customer(
-            name=job_name[:200], parent_customer_id=customer.id, is_active=True
-        )
+    sub = find_sub_customer(db, customer.id, first) if rest else None
+    job = None if sub else find_job_path(db, customer.id, job_name)
+    if not job and not sub and create and sub_customers:
+        sub = Customer(name=first[:200], parent_customer_id=customer.id, is_active=True)
         db.add(sub)
         db.flush()
-        return sub, None
+    if sub:
+        if not rest:
+            return sub, None
+        if create:
+            return sub, get_or_create_job_path(db, sub.id, rest)
+        return sub, find_job_path(db, sub.id, rest)
     if not job and create:
-        job = get_or_create_job(db, customer.id, job_name)
+        job = get_or_create_job_path(db, customer.id, job_name)
     return customer, job
 
 
@@ -543,7 +682,7 @@ def job_profitability(
             job_id,
             {
                 "job_id": job_id,
-                "job_name": job.name if job else no_job_label,
+                "job_name": job.path_name if job else no_job_label,
                 "customer_id": job.customer_id if job else None,
                 "customer_name": customers.get(job.customer_id, "") if job else "",
                 "status": job.status if job else None,
@@ -575,7 +714,7 @@ def job_profitability(
         key=lambda x: (
             x["job_id"] is not None,
             x["customer_name"].lower(),
-            x["job_name"].lower(),
+            jobs[x["job_id"]].sort_key if x["job_id"] in jobs else (),
         ),
     ):
         income, cogs, expenses = b["income"], b["cogs"], b["expenses"]
@@ -609,6 +748,80 @@ def job_profitability(
                     ).quantize(Decimal("0.01"))
                 )
         out.append(b)
+    return out
+
+
+_TREE_FIGURES = ("income", "cogs", "expenses", "total_costs", "gross_profit")
+
+
+def profitability_tree(db: Session, rows: list[dict]) -> list[dict]:
+    """Job Profitability's rows as an outline: each job after the one it is
+    under with its `depth`, a job with no activity of its own added where
+    one below it has some, and after a job's last sub-job a "Total" row
+    (`is_total`) of the job and everything under it. Empty when no row is
+    under another, and the plain list reads the same as before."""
+    jobs = {j.id: j for j in db.query(Job).all()}
+    have = {r["job_id"]: r for r in rows if r["job_id"] in jobs}
+    if not any(jobs[i].parent_job_id for i in have):
+        return []
+    needed = {up.id for i in have for up in jobs[i].lineage}
+
+    def row_for(job):
+        r = have.get(job.id) or {
+            "job_id": job.id,
+            "customer_id": job.customer_id,
+            "customer_name": job.customer.name if job.customer else "",
+            "status": job.status,
+            "contract_amount": (
+                float(job.contract_amount) if job.contract_amount else None
+            ),
+            **{k: 0.0 for k in _TREE_FIGURES},
+            "net_income": 0.0,
+            "margin_pct": None,
+            "unbilled": 0.0,
+        }
+        return dict(r, job_name=job.name, depth=job.depth, is_total=False)
+
+    def branch(job):
+        """The job's rows, and what they add up to."""
+        own = row_for(job)
+        out, total = [own], {
+            k: Decimal(str(own.get(k) or 0))
+            for k in (*_TREE_FIGURES, "net_income", "unbilled")
+        }
+        kids = sorted(
+            (j for j in jobs.values() if j.parent_job_id == job.id and j.id in needed),
+            key=lambda j: j.sort_key,
+        )
+        for kid in kids:
+            below, adds = branch(kid)
+            out += below
+            for k in total:
+                total[k] += adds[k]
+        if kids:
+            out.append(
+                dict(
+                    own,
+                    **{k: float(v) for k, v in total.items()},
+                    job_name=f"Total {job.name}",
+                    contract_amount=None,
+                    is_total=True,
+                    margin_pct=(
+                        float(total["net_income"] / total["income"] * 100)
+                        if total["income"]
+                        else None
+                    ),
+                )
+            )
+        return out, total
+
+    tops = sorted(
+        (jobs[i] for i in needed if not jobs[i].parent_job_id),
+        key=lambda j: ((j.customer.name if j.customer else "").lower(), j.sort_key),
+    )
+    out = [dict(r, depth=1, is_total=False) for r in rows if r["job_id"] is None]
+    for top in tops:
+        out += branch(top)[0]
     return out
 
 
@@ -652,22 +865,31 @@ def job_transactions(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
 ) -> list[dict]:
-    """Every posted P&L line attributed to the job — the job cost detail."""
+    """Every posted P&L line attributed to the job or a job under it — the
+    job cost detail. A line of a job below names it (`sub_job`)."""
+    ids = with_sub_jobs(db, [job_id])
+    names = {}
+    if len(ids) > 1:
+        below = db.query(Job).filter(Job.id.in_(ids), Job.id != job_id).all()
+        for j in below:
+            line = j.lineage
+            at = next((n for n, up in enumerate(line) if up.id == job_id), -1)
+            names[j.id] = JOB_PATH_SEP.join(up.name for up in line[at + 1 :])
     pl_types = (AccountType.INCOME, AccountType.COGS, AccountType.EXPENSE)
     q = (
-        db.query(TransactionLine, Transaction, Account)
+        db.query(TransactionLine, Transaction, Account, job_attribution())
         .join(Transaction, TransactionLine.transaction_id == Transaction.id)
         .join(Account, TransactionLine.account_id == Account.id)
-        .filter(job_attribution() == job_id, Account.account_type.in_(pl_types))
+        .filter(job_attribution().in_(ids), Account.account_type.in_(pl_types))
     )
     if start_date:
         q = q.filter(Transaction.date >= start_date)
     if end_date:
         q = q.filter(Transaction.date <= end_date)
     rows = q.order_by(Transaction.date, Transaction.id, TransactionLine.id).all()
-    labels = invoice_doc_labels(db, (txn for _line, txn, _acct in rows))
+    labels = invoice_doc_labels(db, (txn for _line, txn, _acct, _job in rows))
     out = []
-    for line, txn, acct in rows:
+    for line, txn, acct, on_job in rows:
         if acct.account_type == AccountType.INCOME:
             kind, amount = "income", Decimal(str(line.credit)) - Decimal(
                 str(line.debit)
@@ -688,6 +910,7 @@ def job_transactions(
                 "account_type": acct.account_type.value,
                 "kind": kind,
                 "amount": float(amount),
+                "sub_job": names.get(on_job),
             }
         )
     return out
@@ -784,6 +1007,7 @@ _CHECKED_FIRST = {
 # line table is counted as its record (a bill with one line on the job is
 # one bill).
 _RECORD_NAMES = {
+    "jobs": ("job under it", "jobs under it"),
     "change_orders": ("change order", "change orders"),
     "pay_applications": ("pay application", "pay applications"),
     "field_tickets": ("field ticket", "field tickets"),

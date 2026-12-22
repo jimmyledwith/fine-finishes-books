@@ -70,14 +70,17 @@ from app.services.job_costing import (
     job_cost_tree,
 )
 from app.services.jobs_service import (
+    check_parent_job,
     commitment_figures,
     committed_cost,
     delete_job_setup,
     find_job,
+    follow_active,
     job_profitability,
     job_transactions,
     refuse_deleting_job_with_records,
     refuse_moving_a_carried_job,
+    with_sub_jobs,
 )
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -87,6 +90,8 @@ def _to_response(job: Job) -> JobResponse:
     data = JobResponse.model_validate(job)
     data.customer_name = job.customer.name if job.customer else ""
     data.full_name = job.full_name
+    data.path_name = job.path_name
+    data.depth = job.depth
     return data
 
 
@@ -99,12 +104,22 @@ def _get(db: Session, job_id: int) -> Job:
     return job
 
 
-def _check_name_clash(db: Session, customer_id: int, name: str, exclude_id=None):
-    clash = find_job(db, customer_id, name)
+def _check_name_clash(
+    db: Session, customer_id: int, name: str, exclude_id=None, parent_job_id=None
+):
+    clash = find_job(db, customer_id, name, parent_job_id)
     if clash and clash.id != exclude_id:
         raise HTTPException(
             status_code=409,
-            detail=said("This customer already has a job named '{}'", clash.name),
+            detail=(
+                said(
+                    "{} already has a job named '{}'",
+                    clash.parent.path_name,
+                    clash.name,
+                )
+                if clash.parent
+                else said("This customer already has a job named '{}'", clash.name)
+            ),
         )
 
 
@@ -125,7 +140,8 @@ def list_jobs(
         q = q.filter(Job.is_active.is_(True))
     if status:
         q = q.filter(Job.status == status)
-    rows = q.order_by(Customer.name, Job.name).all()
+    # each job straight after the one it is under
+    rows = sorted(q.all(), key=lambda j: (j.customer.name, j.customer_id, j.sort_key))
     return [_to_response(j) for j in rows]
 
 
@@ -166,16 +182,29 @@ def jobs_budget_vs_actual(
     )
 
 
+_SUMMED = (
+    "income",
+    "cogs",
+    "expenses",
+    "total_costs",
+    "gross_profit",
+    "net_income",
+)
+
+
 @router.get("/{job_id}", response_model=JobDetailResponse)
 def get_job(job_id: int, db: Session = Depends(get_db)):
     job = _get(db, job_id)
-    rows = job_profitability(db, job_ids=[job_id], include_no_job=False)
+    # The job's figures take in the jobs under it
+    ids = with_sub_jobs(db, [job_id])
+    rows = job_profitability(db, job_ids=ids, include_no_job=False)
+    own = next((r for r in rows if r["job_id"] == job_id), None)
     summary = (
-        rows[0]
-        if rows
+        own
+        if own
         else {
             "job_id": job.id,
-            "job_name": job.name,
+            "job_name": job.path_name,
             "customer_id": job.customer_id,
             "customer_name": job.customer.name if job.customer else "",
             "status": job.status,
@@ -184,12 +213,25 @@ def get_job(job_id: int, db: Session = Depends(get_db)):
             ),
         }
     )
-    summary["committed_cost"] = committed_cost(db, [job_id]).get(job_id, 0.0)
+    # a contract is one job's own, whatever is under it
+    own_cost = Decimal(str((own or {}).get("total_costs", 0) or 0))
+    own_billed = Decimal(str((own or {}).get("income", 0) or 0))
+    if rows and rows != [own]:
+        for key in _SUMMED:
+            summary[key] = float(sum(_q(r.get(key) or 0) for r in rows))
+        summary["margin_pct"] = (
+            summary["net_income"] / summary["income"] * 100
+            if summary["income"]
+            else None
+        )
+    summary["committed_cost"] = float(
+        sum(_q(v) for v in committed_cost(db, ids).values())
+    )
     # The commitment roll-up rides alongside (#553): the whole commitment and
     # what has been billed, additive to the remaining figure above.
-    cf = commitment_figures(db, [job_id]).get(job_id, {})
-    summary["committed_total"] = cf.get("committed_total", 0.0)
-    summary["billed_to_date"] = cf.get("billed_to_date", 0.0)
+    figures = commitment_figures(db, ids).values()
+    for key in ("committed_total", "billed_to_date"):
+        summary[key] = float(sum(_q(f[key]) for f in figures))
     base = _to_response(job)
     # The contract roll-up rides along, additive (#552); the SPA shows it in
     # construction mode only, but the summary is harmless for anyone. The cost
@@ -199,8 +241,8 @@ def get_job(job_id: int, db: Session = Depends(get_db)):
         **contract_summary(
             db,
             job,
-            cost=Decimal(str(summary.get("total_costs", 0) or 0)),
-            billed=Decimal(str(summary.get("income", 0) or 0)),
+            cost=own_cost,
+            billed=own_billed,
         )
     )
     return JobDetailResponse(
@@ -245,8 +287,8 @@ def get_job_unbilled_costs(
         description="Also list the costs billed in full (unbilled 0.00).",
     ),
 ):
-    """Bill job costs (#1206): the job's bill lines and expense lines marked
-    billable, oldest first, each with its cost (`amount`), what is `billed`
+    """Bill job costs (#1206): the bill lines and expense lines of
+    the job and the jobs under it marked billable, oldest first, each with its cost (`amount`), what is `billed`
     and what is left (`unbilled`); only those with something left unless
     `include_billed`. An invoice line bills one by naming its `bill_line_id`
     or `transaction_line_id` in the line's `billed_costs`, with the amount.
@@ -256,7 +298,7 @@ def get_job_unbilled_costs(
     job = _get(db, job_id)
     costs = job_cost_billing.cost_rows(
         db,
-        job_ids=[job.id],
+        job_ids=with_sub_jobs(db, [job.id]),
         exclude_invoice_id=invoice_id,
         include_billed=include_billed,
     )
@@ -272,7 +314,7 @@ def get_job_unbilled_costs(
 
 
 def _cost_tree(db: Session, job_id: int, start_date, end_date, hide_zero) -> dict:
-    tree = job_cost_tree(db, job_id, start_date, end_date)
+    tree = job_cost_tree(db, job_id, start_date, end_date, sub_jobs=True)
     return hide_zero_rows(tree) if hide_zero is True else tree
 
 
@@ -1180,7 +1222,8 @@ def _stamp_closed_on(job: Job, was: Optional[str]) -> None:
 def create_job(data: JobCreate, db: Session = Depends(get_db)):
     if not db.get(Customer, data.customer_id):
         raise HTTPException(status_code=404, detail="Customer not found")
-    _check_name_clash(db, data.customer_id, data.name)
+    check_parent_job(db, data.customer_id, data.parent_job_id)
+    _check_name_clash(db, data.customer_id, data.name, parent_job_id=data.parent_job_id)
     values = data.model_dump()
     # Charged unless it says exempt; exempt needs its certificate (#864)
     values["is_taxable"] = values.get("is_taxable") is not False
@@ -1188,6 +1231,8 @@ def create_job(data: JobCreate, db: Session = Depends(get_db)):
     job = Job(**values)
     _stamp_closed_on(job, None)
     db.add(job)
+    db.flush()
+    follow_active(db, job)
     db.commit()
     db.refresh(job)
     return _to_response(_get(db, job.id))
@@ -1205,8 +1250,20 @@ def update_job(job_id: int, data: JobUpdate, db: Session = Depends(get_db)):
     # (NEW-36): moving it would put those on another customer's job.
     if customer_id != job.customer_id:
         refuse_moving_a_carried_job(db, job)
-    if "name" in changes or "customer_id" in changes:
-        _check_name_clash(db, customer_id, changes.get("name", job.name), job.id)
+        if len(with_sub_jobs(db, [job.id])) > 1:
+            raise HTTPException(
+                status_code=400,
+                detail=said("{} has jobs under it; move those first.", job.name),
+            )
+        # the job it was under stays with the old customer
+        changes.setdefault("parent_job_id", None)
+    parent_job_id = changes.get("parent_job_id", job.parent_job_id)
+    if "parent_job_id" in changes:
+        check_parent_job(db, customer_id, parent_job_id, job)
+    if {"name", "customer_id", "parent_job_id"} & changes.keys():
+        _check_name_clash(
+            db, customer_id, changes.get("name", job.name), job.id, parent_job_id
+        )
     if "contract_amount" in changes:
         if changes["contract_amount"] is not None:
             changes["contract_amount"] = _q(changes["contract_amount"])
@@ -1220,6 +1277,10 @@ def update_job(job_id: int, data: JobUpdate, db: Session = Depends(get_db)):
     for key, value in changes.items():
         setattr(job, key, value)
     _stamp_closed_on(job, was)
+    if "is_active" in changes or "parent_job_id" in changes:
+        db.flush()
+        db.expire(job, ["parent"])
+        follow_active(db, job)
     # The job form's plain contract amount runs through the same stamp as the
     # Contract tab (#552): set the amount with a type already on the job and
     # the original is stamped once here too.

@@ -1970,7 +1970,7 @@ const ReportsPage = {
         let classes = [], jobs = [];
         try { classes = await API.get('/classes?include_archived=true'); } catch (e) { classes = []; }
         try { jobs = await API.get('/jobs?include_inactive=true'); } catch (e) { jobs = []; }
-        const jobItems = [{ id: 0, name: Terms.text('No job') }].concat(jobs.map(j => ({ id: j.id, name: j.name })));
+        const jobItems = [{ id: 0, name: Terms.text('No job') }].concat(jobs.map(j => ({ id: j.id, name: j.path_name || j.name })));
         const toolbar = ClassPick.filter({ id: 'pld-class', group: true, attrs: ` onchange="ReportsPage.setParam('class_id', this.value)"`,
             list: classes, selected: params.class_id, mark: true, lead: '<option value="">All</option>' })
             + ReportsPage._itemPicker('pld-job', T('Job'), jobItems, params.job_id, 'job_id')
@@ -2680,6 +2680,15 @@ const ReportsPage = {
         return qs;
     },
 
+    // Sales and Purchases by Item: the outline (data.tree) when items have
+    // items under them, each group ending in its Total; else the plain list.
+    _itemRows(data) {
+        return data.tree && data.tree.length ? data.tree : data.items;
+    },
+    _itemIndent(row) {
+        return row.depth ? ` data-depth="${row.depth}" style="padding-left:${10 + 22 * (row.depth - 1)}px;"` : '';
+    },
+
     // An "All / pick one" select for a narrowing dimension.
     _itemPicker(id, label, listItems, selected, param) {
         const opts = ['<option value="">All</option>'].concat(
@@ -2739,11 +2748,11 @@ const ReportsPage = {
             const data = await API.get(`/reports/sales-by-item?${qs}`);
             const money = (v) => v === null || v === undefined ? '—' : formatCurrency(v);
             const pct = (v) => v === null || v === undefined ? '—' : `${v.toFixed(1)}%`;
-            let rows = data.items.map(i => {
+            let rows = ReportsPage._itemRows(data).map(i => {
                 const key = i.item_id === null ? 'none' : i.item_id;
                 const open = escapeHtml(`ReportsPage.openItemLines('sales', ${JSON.stringify(key)}, ${JSON.stringify(i.item_name)}, ${JSON.stringify(qs)})`);
-                return `<tr>
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
+                return `<tr${i.is_total ? ' class="item-total" style="font-weight:700;"' : ''}>
+                    <td${ReportsPage._itemIndent(i)}>${i.is_total ? escapeHtml(i.item_name) : `<a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a>`}</td>
                     <td>${escapeHtml(i.item_type || '')}</td>
                     <td class="amount">${i.quantity}</td>
                     <td class="amount">${formatCurrency(i.amount)}</td>
@@ -2800,11 +2809,11 @@ const ReportsPage = {
             const qs = ReportsPage._itemQs(range, p, 'vendor_id');
             const data = await API.get(`/reports/purchases-by-item?${qs}`);
             const money = (v) => v === null || v === undefined ? '—' : formatCurrency(v);
-            let rows = data.items.map(i => {
+            let rows = ReportsPage._itemRows(data).map(i => {
                 const key = i.item_id === null ? 'none' : i.item_id;
                 const open = escapeHtml(`ReportsPage.openItemLines('purchases', ${JSON.stringify(key)}, ${JSON.stringify(i.item_name)}, ${JSON.stringify(qs)})`);
-                return `<tr>
-                    <td><a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a></td>
+                return `<tr${i.is_total ? ' class="item-total" style="font-weight:700;"' : ''}>
+                    <td${ReportsPage._itemIndent(i)}>${i.is_total ? escapeHtml(i.item_name) : `<a href="javascript:void(0)" style="color:var(--text-link); text-decoration:none;" onclick="${open}">${escapeHtml(i.item_name)}</a>`}</td>
                     <td>${escapeHtml(i.item_type || '')}</td>
                     <td class="amount">${i.quantity}</td>
                     <td class="amount">${formatCurrency(i.amount)}</td>
@@ -3152,7 +3161,7 @@ const ReportsPage = {
                     </tr>`;
             }).join('');
             const targets = rc.lists.accounts.filter(a => a.is_active !== false && !a.bank_kind && !a.is_control && String(a.id) !== accountId);
-            const jobOpts = rc.lists.jobs.map(j => `<option value="${j.id}">${escapeHtml(j.full_name || j.name)}</option>`).join('');
+            const jobOpts = rc.lists.jobs.map(j => `<option value="${j.id}"${JobPicker.nest(j)}>${escapeHtml(j.full_name || j.name)}</option>`).join('');
             const empty = `<tr><td colspan="${(hasJobs ? 8 : 7) - (ClassPick.shown() ? 0 : 1)}" style="text-align:center; color:var(--gray-400);">No lines${data.vendor ? ` for ${escapeHtml(data.vendor.name)}` : ''} on ${escapeHtml(data.account.label)} in this period</td></tr>`;
             return `${picker}
                 <p style="margin-bottom:8px; color:var(--gray-500);">${formatDate(data.start_date)} &mdash; ${formatDate(data.end_date)} · ${data.count} ${data.count === 1 ? 'line' : 'lines'}, ${data.movable} can move${data.count ? ` · lines that can move total ${formatCurrency(data.movable_total)}` : ''}</p>
@@ -3905,10 +3914,11 @@ ReportsPage.profitLossByJob = async function (prefill) {
     // One name for a job everywhere (chooser, picker, headings): the job's
     // own, with the customer in brackets only where two jobs share a name.
     const counts = {};
-    jobs.forEach(j => { counts[j.name] = (counts[j.name] || 0) + 1; });
+    const nameOf = j => j.path_name || j.name;
+    jobs.forEach(j => { counts[nameOf(j)] = (counts[nameOf(j)] || 0) + 1; });
     const jobLabel = (name, customer) => (counts[name] > 1 && customer) ? `${name} (${customer})` : name;
     const items = [{ id: 0, name: Terms.text('No job'), inactive: false }].concat(
-        jobs.map(j => ({ id: j.id, name: jobLabel(j.name, j.customer_name), inactive: j.is_active === false }))
+        jobs.map(j => ({ id: j.id, name: jobLabel(nameOf(j), j.customer_name), inactive: j.is_active === false }))
     );
     const toolbar = ReportsPage._columnChooser({
         kind: 'job', key: 'job_ids', noun: T('job'), nouns: T('jobs'), Nouns: T('Jobs'), inactiveWord: 'inactive',
@@ -4490,9 +4500,20 @@ ReportsPage.jobProfitability = async function (prefill) {
         const customerCell = (j) => j.customer_id
             ? ReportsPage._rowLink(`event.stopPropagation(); ReportsPage.openCustomer(${j.customer_id}, this)`, j.customer_name || '', `customer:${j.customer_id}`)
             : escapeHtml(j.customer_name || '');
-        const rows = data.jobs.map(j => `<tr style="cursor:pointer" onclick="${escapeHtml(jobCall(j, "this.querySelector('[data-row-key^=job]')"))}">
-            <td>${customerCell(j)}</td>
-            <td>${ReportsPage._rowLink(`event.stopPropagation(); ${jobCall(j, 'this')}`, j.job_name, `job:${j.job_id || 0}`)}</td>
+        // Jobs under other jobs: an outline, each level indented, with a
+        // Total row after a job's last sub-job (the job and all under it).
+        const outline = (data.tree || []).length ? data.tree : data.jobs;
+        const indent = j => ((j.depth || 1) > 1 ? ` style="padding-left:${8 + 18 * (j.depth - 1)}px"` : '');
+        const rows = outline.map(j => j.is_total ? `<tr class="job-total" style="font-weight:700; background:var(--gray-50);">
+            <td></td><td${indent(j)}>${escapeHtml(j.job_name)}</td><td></td>
+            <td class="amount">${formatCurrency(j.income)}</td>
+            <td class="amount">${formatCurrency(j.total_costs)}</td>
+            <td class="amount">${formatCurrency(j.net_income)}</td>
+            <td class="amount">${pct(j.margin_pct)}</td>
+            <td class="amount">${formatCurrency(j.unbilled || 0)}</td>
+        </tr>` : `<tr style="cursor:pointer" onclick="${escapeHtml(jobCall(j, "this.querySelector('[data-row-key^=job]')"))}">
+            <td>${(j.depth || 1) > 1 ? '' : customerCell(j)}</td>
+            <td${indent(j)}>${ReportsPage._rowLink(`event.stopPropagation(); ${jobCall(j, 'this')}`, j.job_name, `job:${j.job_id || 0}`)}</td>
             <td class="amount">${j.contract_amount !== null && j.contract_amount !== undefined ? formatCurrency(j.contract_amount) : ''}</td>
             <td class="amount">${formatCurrency(j.income)}</td>
             <td class="amount">${formatCurrency(j.total_costs)}</td>

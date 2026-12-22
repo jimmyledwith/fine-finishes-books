@@ -76,7 +76,8 @@ def _waiver_job(db: Session, payment: Payment, job_id: int | None) -> int | None
     if len(jobs) <= 1:
         return jobs[0] if jobs else None
     names = {
-        j.id: j.name for j in db.query(Job).filter(Job.id.in_(jobs)).order_by(Job.id)
+        j.id: j.path_name
+        for j in db.query(Job).filter(Job.id.in_(jobs)).order_by(Job.id)
     }
     raise HTTPException(
         status_code=400,

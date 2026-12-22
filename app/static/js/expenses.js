@@ -224,7 +224,7 @@ const ExpensesPage = {
         const acctOpts = PurchaseAccounts.options(ExpensesPage._expenseAccounts, l.account_id);
         const jobs = ExpensesPage._jobs || [];
         const jobCell = jobs.length
-            ? `<td><select class="line-job"><option value="">Same as header</option>${jobs.map(j => `<option value="${j.id}"${l.job_id === j.id ? ' selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`).join('')}</select></td>`
+            ? `<td><select class="line-job"><option value="">Same as header</option>${jobs.map(j => `<option value="${j.id}"${JobPicker.nest(j)}${l.job_id === j.id ? ' selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`).join('')}</select></td>`
             : '';
         return `<tr>
                 <td>${AccountQuickAdd.picker(`<select class="line-account" required><option value="">Choose...</option>${acctOpts}</select>`, 'expense')}</td>

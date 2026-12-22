@@ -17,6 +17,8 @@ from app.schemas.items import (
     LowStockResponse,
 )
 from app.routes._helpers import get_or_404, reject_null_updates
+from app.services.item_tree import check_parent_item, check_type, follow_active
+from app.services.item_tree import name_key as item_name_key
 from app.services.settings_service import new_lines_taxable
 from app.services.inventory_service import (
     current_valuation,
@@ -196,31 +198,34 @@ def refused_item_accounts(db: Session) -> dict[int, tuple[str, str]]:
     return tied_accounts(db)
 
 
-def item_name_key(name) -> str:
-    """An item name as the duplicate check compares it: trimmed, runs of
-    spaces as one, capitals ignored ("design  hour" is "Design Hour")."""
-    return " ".join(str(name or "").split()).casefold()
-
-
-def find_active_item_named(db: Session, name, exclude_id=None):
-    """The active item that already carries this name — compared trimmed
-    and without regard to capitals — or None. Compared in Python rather
+def find_active_item_named(db: Session, name, exclude_id=None, parent_item_id=None):
+    """The active item under this parent (none: at the top level) that
+    already carries this name — compared trimmed and without regard to capitals — or None. Compared in Python rather
     than SQL: SQLite's lower() folds only ASCII, so "Übergröße" and
     "ÜBERGRÖSSE" would have passed as different names."""
     key = item_name_key(name)
     if not key:
         return None
-    q = db.query(Item).filter(Item.is_active.is_(True))
+    q = db.query(Item).filter(
+        Item.is_active.is_(True),
+        (
+            Item.parent_item_id.is_(None)
+            if parent_item_id is None
+            else Item.parent_item_id == parent_item_id
+        ),
+    )
     if exclude_id is not None:
         q = q.filter(Item.id != exclude_id)
     return next((it for it in q.all() if item_name_key(it.name) == key), None)
 
 
-def _refuse_duplicate_name(db: Session, name, exclude_id=None) -> None:
+def _refuse_duplicate_name(
+    db: Session, name, exclude_id=None, parent_item_id=None
+) -> None:
     """Two active items with one name show twice in every picker, and
     nothing on the screen says which is which (2.17.3 exploratory test,
     W-M16). Refuse, and say what to do instead."""
-    clash = find_active_item_named(db, name, exclude_id)
+    clash = find_active_item_named(db, name, exclude_id, parent_item_id)
     if clash:
         raise HTTPException(
             status_code=409,
@@ -228,7 +233,7 @@ def _refuse_duplicate_name(db: Session, name, exclude_id=None) -> None:
                 'There is already an item named "{}". Use that item, give '
                 "this one a different name, or make the other one inactive "
                 "first.",
-                clash.name,
+                clash.path_name,
             ),
         )
 
@@ -291,7 +296,8 @@ def list_items(
                 Item.code.ilike(like, escape="\\"),
             )
         )
-    return _flag_discounts(db, query.order_by(Item.name).all())
+    # each item straight after the one it is under
+    return _flag_discounts(db, sorted(query.all(), key=lambda i: (i.sort_key, i.id)))
 
 
 def _flag_discounts(db: Session, items):
@@ -346,7 +352,7 @@ def low_stock_items(db: Session = Depends(get_db)):
         out.append(
             LowStockResponse(
                 id=it.id,
-                name=it.name,
+                name=it.path_name,
                 quantity_on_hand=it.quantity_on_hand,
                 reorder_point=it.reorder_point,
                 avg_cost=it.avg_cost,
@@ -456,7 +462,9 @@ def create_item(data: ItemCreate, db: Session = Depends(get_db)):
     the form omits it; no entry when the cost is zero). An untracked item
     keeps the figure as given. Later changes to on-hand go through /adjust;
     PUT never sets it."""
-    _refuse_duplicate_name(db, data.name)
+    check_parent_item(db, data.parent_item_id)
+    check_type(db, data.item_type, data.parent_item_id)
+    _refuse_duplicate_name(db, data.name, parent_item_id=data.parent_item_id)
     _refuse_duplicate_code(db, data.code)
     fields = data.model_dump()
     _refuse_item_accounts(db, fields)
@@ -475,6 +483,7 @@ def create_item(data: ItemCreate, db: Session = Depends(get_db)):
     item = Item(**fields)
     db.add(item)
     db.flush()
+    follow_active(db, item)
     if opening_qty > 0:
         record_opening_quantity(db, item, opening_qty, data.cost, as_of=as_of)
     db.commit()
@@ -500,13 +509,26 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db)):
     new_name = update_data.get("name", item.name)
     renaming = item_name_key(new_name) != item_name_key(item.name)
     reactivating = update_data.get("is_active") is True and not item.is_active
-    if update_data.get("is_active", item.is_active) and (renaming or reactivating):
-        _refuse_duplicate_name(db, new_name, item.id)
+    parent_item_id = update_data.get("parent_item_id", item.parent_item_id)
+    moving = parent_item_id != item.parent_item_id
+    if moving:
+        check_parent_item(db, parent_item_id, item)
+    item_type = update_data.get("item_type", item.item_type)
+    if moving or item_type != item.item_type:
+        check_type(db, item_type, parent_item_id, item)
+    if update_data.get("is_active", item.is_active) and (
+        renaming or reactivating or moving
+    ):
+        _refuse_duplicate_name(db, new_name, item.id, parent_item_id)
     if update_data.get("code"):
         _refuse_duplicate_code(db, update_data["code"], item.id)
     _refuse_item_accounts(db, update_data, item)
     for key, val in update_data.items():
         setattr(item, key, val)
+    if moving or "is_active" in update_data:
+        db.flush()
+        db.expire(item, ["parent"])
+        follow_active(db, item)
     db.commit()
     db.refresh(item)
     return _flag_discounts(db, [item])[0]
@@ -516,5 +538,6 @@ def update_item(item_id: int, data: ItemUpdate, db: Session = Depends(get_db)):
 def delete_item(item_id: int, db: Session = Depends(get_db)):
     item = get_or_404(db, Item, item_id)
     item.is_active = False
+    follow_active(db, item)
     db.commit()
     return {"message": "Item deactivated"}

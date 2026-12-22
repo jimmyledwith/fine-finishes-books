@@ -504,11 +504,13 @@ class _IncomeAccounts:
 
 def import_items(db: Session, csv_text: str) -> dict:
     from app.routes.items import item_code_key, item_name_key
+    from app.services.item_tree import find_item_at, make_parents
 
     # Names already taken by an active item — the same name in other
     # capitals included, as the item form refuses it (W-M16) — plus the
     # rows this file adds, so a name twice in the file imports once.
-    taken = {item_name_key(n) for (n,) in db.query(Item.name).filter(Item.is_active)}
+    # An item under another goes by both, "Interior:Walls".
+    taken = {item_name_key(i.qb_path) for i in db.query(Item).filter(Item.is_active)}
     # Codes already used, by any item (the unique index covers inactive ones
     # too), compared as the item form compares them (#445).
     codes = {
@@ -551,7 +553,7 @@ def import_items(db: Session, csv_text: str) -> dict:
                 )
                 continue
 
-            existing = db.query(Item).filter(Item.name == name).first()
+            existing = find_item_at(db, name)
             if existing or item_name_key(name) in taken:
                 skipped += 1
                 continue
@@ -593,9 +595,12 @@ def import_items(db: Session, csv_text: str) -> dict:
                     "without a code."
                 )
                 code = None
+            parent, own_name, parents = make_parents(db, name, item_type)
+            taken.update(item_name_key(p.qb_path) for p in parents)
             db.add(
                 Item(
-                    name=name,
+                    name=own_name,
+                    parent_item_id=parent.id if parent else None,
                     code=code,
                     item_type=item_type,
                     description=row.get("Description") or "",

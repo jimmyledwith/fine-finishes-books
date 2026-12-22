@@ -48,6 +48,9 @@ def _check_status(v):
 
 class JobCreate(StrictModel):
     customer_id: int
+    parent_job_id: Optional[int] = Field(
+        None, description="The job this one is under, of the same customer."
+    )
     name: str
     job_number: Optional[str] = None
     status: str = "in_progress"
@@ -85,6 +88,8 @@ class JobCreate(StrictModel):
 
 class JobUpdate(StrictModel):
     customer_id: Optional[int] = None
+    # null puts the job directly under its customer; left out, unchanged
+    parent_job_id: Optional[int] = None
     name: Optional[str] = None
     job_number: Optional[str] = None
     status: Optional[str] = None
@@ -117,7 +122,10 @@ class JobResponse(BaseModel):
     id: int
     customer_id: int
     customer_name: str = ""
+    parent_job_id: Optional[int] = None
+    depth: int = 1  # 1 directly under the customer
     name: str
+    path_name: str = ""  # with the jobs above it
     full_name: str = ""
     job_number: Optional[str] = None
     status: str

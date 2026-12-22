@@ -2077,7 +2077,10 @@ function _listPageOf(state) {
     const sort = state.sort;
     if (sort && sort.column) {
         const sign = sort.direction === 'desc' ? -1 : 1;
-        rows = rows.slice().sort((a, b) => sign * _listSortCompare(a, b, sort.column));
+        // `sort.outline`: a list whose rows sit under one another (items) in
+        // order of this column keeps each row under its own parent
+        const nested = sort.outline && sort.outline.key === sort.column ? sort.outline.compare : null;
+        rows = rows.slice().sort((a, b) => (nested ? nested(a, b, sign) : sign * _listSortCompare(a, b, sort.column)));
     }
     const per = state.perPage === undefined ? listRowsPerPage() : state.perPage;
     const total = rows.length;
@@ -3753,14 +3756,35 @@ async function jobFormGroupHtml(selectedId, customerSelectId) {
     try { jobs = await API.get('/jobs'); } catch (e) { return ''; }
     if (!jobs.length) return '';
     const opts = jobs.map(j =>
-        `<option value="${j.id}" data-customer="${j.customer_id}" data-taxable="${j.is_taxable === false ? '0' : '1'}" ${selectedId === j.id ? 'selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`
+        `<option value="${j.id}" data-customer="${j.customer_id}" data-taxable="${j.is_taxable === false ? '0' : '1'}"${JobPicker.nest(j)} ${selectedId === j.id ? 'selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`
     ).join('');
     const bind = customerSelectId ? `data-customer-select="${customerSelectId}"` : '';
     return `<div class="form-group"><label>${T('Job')}</label>
         <select name="job_id" ${bind}><option value="">${Terms.text('— No job —')}</option>${opts}</select></div>`;
 }
 
+// "Interior › Walls" (path_name) as its names, and two of them in outline
+// order: a row straight before those under it, whichever way it is sorted.
+const Outline = {
+    SEP: ' › ',
+    names(r) { return String(r.path_name || r.name || '').split(Outline.SEP); },
+    compare(a, b, sign = 1) {
+        const x = Outline.names(a), y = Outline.names(b);
+        for (let i = 0; i < Math.min(x.length, y.length); i++) {
+            const d = x[i].toLowerCase().localeCompare(y[i].toLowerCase());
+            if (d) return sign * d;
+        }
+        return x.length - y.length;
+    },
+};
+
 const JobPicker = {
+    // What a job's <option> tells the type-ahead list (combobox.js) so it
+    // can show jobs indented under the job they are under, by their own
+    // names: the depth, the name alone, the path, and the customer.
+    nest(j) {
+        return ` data-nest="${j.depth || 1}" data-own="${escapeHtml(j.name || '')}" data-path="${escapeHtml(j.path_name || j.name || '')}" data-under="${escapeHtml(j.customer_name || '')}"`;
+    },
     // Hide jobs that belong to other customers than the one selected, and
     // clear a chosen one that does. No customer yet: every job; a customer
     // being quick-added ("+ New Customer") has none; a form whose blank

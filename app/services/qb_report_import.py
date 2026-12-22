@@ -32,7 +32,6 @@ from sqlalchemy.orm import Session
 from app.models.accounts import Account
 from app.models.contacts import Customer
 from app.models.invoices import Invoice, InvoiceLine, InvoiceStatus
-from app.models.items import Item
 from app.models.payments import Payment, PaymentAllocation
 from app.schemas.common import TAX_RATE_PLACES
 from app.services.accounting import (
@@ -46,6 +45,7 @@ from app.services.donor_documents import document_label
 from app.services.terminology import document_reference, terms_from_db
 from app.services.csv_export import strip_formula_guard
 from app.services.iif_import import _find_account
+from app.services.item_tree import find_item
 from app.services.jobs_service import resolve_customer_and_job
 from app.services.safe_errors import DataProblem, safe_message
 
@@ -512,7 +512,7 @@ def import_sales_receipt_report(db: Session, csv_text: str) -> dict:
             for order, ln in enumerate(rec["lines"]):
                 item_id = None
                 if ln["item_name"]:
-                    item = db.query(Item).filter(Item.name == ln["item_name"]).first()
+                    item = find_item(db, ln["item_name"])
                     if item:
                         item_id = item.id
                 qty = ln["quantity"]
@@ -934,7 +934,7 @@ def import_invoice_report(db: Session, csv_text: str) -> dict:
             for order, ln in enumerate(blk["lines"]):
                 item_id = None
                 if ln["item_name"]:
-                    item = db.query(Item).filter(Item.name == ln["item_name"]).first()
+                    item = find_item(db, ln["item_name"])
                     if item:
                         item_id = item.id
                 qty = ln["quantity"]
