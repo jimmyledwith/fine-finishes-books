@@ -31,8 +31,9 @@ OLD_ID = "f67ccf1c-2072-4f4a-9102-4e3897758a97"
 NEW_ID = "3c0f8a5e-7b1d-4e62-9a47-c25d6f10b8e3"
 CREDIT = "SlowBooks Pro 2026 — originally created by Trent Von Holten"
 
-# wording that stays: stored in company files or told apart from this program
+# wording that stays: the copyright notice, and what company files store
 KEEP = {
+    "index.html": ["&copy; 2026 SlowBooks Pro"],  # the copyright notice (3d)
     "app/services/bill_holds.py": ['PROGRAM_PREFIX = "Placed by SlowBooks Pro:"'],
     "app/services/program_holds.py": ['ACTOR = "SlowBooks Pro"'],
     "app/services/activity.py": ['_PROGRAM_ACTOR = "SlowBooks Pro"'],
