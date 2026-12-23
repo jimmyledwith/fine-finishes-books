@@ -193,15 +193,12 @@ def test_the_report_import_keeps_a_finer_quantity(client, db_session, seed_accou
 def test_the_documents_print_the_quantity_as_entered():
     """The five documents with a quantity column printed it raw, which
     would read 2.1250 once the column was widened; they go through the
-    qty filter, which shows it as the API does."""
+    qty filter, which prints only the places it needs."""
     from app.services.pdf_service import _format_qty, _jinja_env
 
     assert _jinja_env.filters["qty"] is _format_qty
-    assert [_format_qty(v) for v in (Decimal("2.1250"), Decimal("3.0000"), "1.5")] == [
-        "2.125",
-        "3.00",
-        "1.50",
-    ]
+    shown = [_format_qty(v) for v in (Decimal("2.1250"), Decimal("100"), "1.5", 0)]
+    assert shown == ["2.125", "100", "1.5", "0"]
     for name in (
         "invoice_pdf",
         "estimate_pdf",

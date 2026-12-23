@@ -552,13 +552,13 @@ def _format_rate(value, code=None):
 
 
 def _format_qty(value):
-    """A line's quantity as the API shows it: two places ("3.00"), or the
-    places it has when finer ("2.125"); quantities are kept to four
-    (2.23.0, NEW-94: the PDFs printed the column raw, which read 2.1250
-    once the column was widened)."""
+    """A line's quantity as it prints: only the places it needs ("3", "2.5",
+    "2.125"); quantities are kept to four (2.23.0, NEW-94: the PDFs printed
+    the column raw, which read 2.1250 once the column was widened)."""
     from app.schemas.common import quantity_text
 
-    return quantity_text(value)
+    text = str(quantity_text(value))
+    return text.rstrip("0").rstrip(".") if "." in text else text
 
 
 def _format_tax_percent(value):

@@ -1345,6 +1345,13 @@ tbody td {
     font-size: 11px;
     border-right: 1px solid #f0f2f4;
 }
+/* a list's Total row (jobs, items) sits under its columns */
+.list-scroll tfoot td {
+    padding: 3px 10px;
+    border-bottom: 1px solid #e8ecf0;
+    font-size: 11px;
+    border-right: 1px solid #f0f2f4;
+}
 
 tbody td:last-child { border-right: none; }
 

@@ -2605,7 +2605,11 @@ const JobsPage = {
             const saved = id ? await API.put(`/jobs/${id}`, data) : await API.post('/jobs', data);
             toast(id ? `${T('Job')} saved` : `${T('Job')} created`);
             closeModal();
-            App.navigate(`#/jobs/${id || saved.id}`);
+            // from the list, back to the list, with the job in sight
+            if (location.hash.split('?')[0] === '#/jobs') {
+                if (saved.parent_job_id) JobsPage._closed.delete(saved.parent_job_id);
+                App.navigate(location.hash);
+            } else App.navigate(`#/jobs/${id || saved.id}`);
         } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }
     },
 
