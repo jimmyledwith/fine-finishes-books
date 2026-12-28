@@ -1804,6 +1804,7 @@ function openModal(title, html, opts) {
     $('#modal-overlay').classList.remove('hidden');
     const modal = $('#modal');
     modal.classList.toggle('modal--wide', !!(opts && opts.wide));
+    modal.classList.toggle('modal--jobs', !!(opts && opts.jobs));  // a bill's Job column
     // opts.fill: as large as the window allows (a report asked to fill it,
     // #1785); the overlay gives up its margin at the top for it
     const fill = !!(opts && opts.fill);

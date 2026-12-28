@@ -20,6 +20,7 @@ function loadBanking(els) {
         console,
         setTimeout,
         T: s => s,
+        JobPicker: { nest: () => '' },
         Terms: { isNonprofit: () => false, isConstruction: () => true, text: s => s },
         toast: () => {},
         document: {
@@ -141,6 +142,7 @@ function loadRules() {
         console,
         escapeHtml: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
         T: (s) => s,
+        JobPicker: { nest: () => '' },
         Terms: { isConstruction: () => true },
         hint: () => '',
         accountLabel: (a) => a.name,

@@ -43,6 +43,7 @@ function page({ jobs = JOBS, entries = [], entry = null, accountant = false, row
         App: { _accountTree: () => ({ path: a => a.name }), _accountTreeOrder: accts => accts.map(a => ({ a, depth: 0 })), isAccountant: () => accountant, navigate: () => {} },
         location: { hash: '#/journal' },
         T: word => word,
+        JobPicker: { nest: () => '' },
         Terms: { text: word => word },
         hint: (text) => `<span class="hint-pop" hidden>${text}</span>`,
         escapeHtml: value => String(value ?? '').replace(/[&<>"']/g, character => ({

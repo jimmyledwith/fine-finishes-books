@@ -469,12 +469,13 @@ class ComboBox {
             if (opt.disabled || _cbxHidden(opt)) continue;
             if (group && (group.disabled || _cbxHidden(group))) continue;
             const text = _cbxText(opt);
+            const data = opt.dataset || {};
             out.push({
                 opt,
                 text,
-                nest: +(opt.dataset.nest || 0),   // a job: its depth, own
-                own: opt.dataset.own || text,     // name and customer
-                under: opt.dataset.under || '',   // (JobPicker.nest)
+                nest: +(data.nest || 0),   // a job: its depth, own
+                own: data.own || text,     // name and customer
+                under: data.under || '',   // (JobPicker.nest)
                 lower: text.toLowerCase(),
                 words: text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),
                 group: group ? group.label : '',
@@ -550,7 +551,7 @@ class ComboBox {
         const blank = Array.from(sel.options).find(o => o.value === '');
         const chosen = o => !!o && (o.value !== '' || o.hasAttribute('data-choice'));
         box.placeholder = blank && !chosen(blank) ? _cbxText(blank) : '';
-        if (!this.editing) box.value = chosen(opt) ? this._label(opt) : '';
+        if (!this.editing) box.value = !chosen(opt) ? '' : (opt.dataset || {}).path ? this._label(opt) : _cbxText(opt);
         box.setCustomValidity(sel.required && !sel.value ? 'Choose one from the list.' : '');
         this._mirrorTitle();
         if (this._short) this._fitLater();

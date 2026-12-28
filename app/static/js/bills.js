@@ -606,7 +606,7 @@ const BillsPage = {
                     ${bill || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('bill')}
                 </div>
             </form></div>
-            <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, onClose: () => PendingFiles.discard() });
+            <aside id="bill-vendor-summary" class="bill-vendor-summary" aria-label="Vendor summary" aria-live="polite" hidden></aside></div>`, { wide: true, jobs: BillsPage._lineJobs.length > 0, onClose: () => PendingFiles.discard() });
         BillsPage._summaryFor = null;
         !carried && typeof LineOrder !== 'undefined' && LineOrder.attach('#bill-lines', { add: () => BillsPage.addLine(), changed: () => BillsPage.recalc(), remove: true });
         // a date typed in the Due Date box changes what the line under Terms says
