@@ -120,9 +120,10 @@ const ItemsPage = {
                 </div>
             </div>
             <div class="toolbar">${ActiveLists.pickerHtml('items')} ${reorderBtn}
-                <input type="search" id="items-search" placeholder="Search name, code or description" aria-label="Search items by name, code or description" value="${escapeHtml(ItemsPage._query)}" oninput="ItemsPage.filter(this.value)">
-                <select id="items-type" aria-label="Type" data-no-search onchange="ItemsPage.setType(this.value)"><option value="">All types</option>${ItemsPage.TYPES.map(t =>
-                    `<option value="${t}"${t === ItemsPage._typeFilter ? ' selected' : ''}>${t[0].toUpperCase()}${t.slice(1)}</option>`).join('')}</select></div>`;
+                <label for="items-type-filter" class="list-show-label">Type</label>
+                <select id="items-type-filter" data-no-search onchange="ItemsPage.setType(this.value)"><option value="">All</option>${ItemsPage.TYPES.map(t =>
+                    `<option value="${t}"${t === ItemsPage._typeFilter ? ' selected' : ''}>${t[0].toUpperCase()}${t.slice(1)}</option>`).join('')}</select>
+                <input type="search" id="items-search" style="width:280px;" placeholder="Search name, code, type or description" aria-label="Search items by name, code, type or description" value="${escapeHtml(ItemsPage._query)}" oninput="ItemsPage.filter(this.value)"></div>`;
 
         if (reorderOnly && items.length === 0) {
             html += `<div class="empty-state"><p>Nothing to reorder in this list.</p></div>`;

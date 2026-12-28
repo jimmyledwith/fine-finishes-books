@@ -7,6 +7,9 @@ name: Fine Finishes Windows
 on:
   push:
     branches: [fine-finishes]
+  # built before it is merged, too
+  pull_request:
+    branches: [fine-finishes]
   workflow_dispatch:
 
 permissions:

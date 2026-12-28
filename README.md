@@ -6,7 +6,9 @@ company's own bookkeeping. It is not the original and is not supported by its au
 [license](LICENSE) applies. No company books or customer details belong in this repository.
 
 What is different here: jobs under jobs and items under items, five levels deep, shown indented and totaled in the
-reports; its own name, folder and installer (`fine_finishes/brand.py`); no update check.
+reports; a Type filter and wider search on the Items list; a Job on each line of a bill; the bank register with its
+title, buttons and balances in a side panel and its filter bar pinned under the list; its own name, folder and
+installer (`fine_finishes/brand.py`); no update check.
 
 The original's README follows.
 

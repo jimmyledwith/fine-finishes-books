@@ -168,7 +168,7 @@ def test_the_form_takes_an_amount_alone():
     js = (Path(__file__).resolve().parents[1] / "app/static/js/bills.js").read_text(
         encoding="utf-8"
     )
-    row = js[js.index("    lineHtml(idx, line = null) {") :]
+    row = js[js.index("    lineHtml(idx, line = null, jobs = false) {") :]
     row = row[: row.index("\n    },")]
     # Qty and Rate start blank; Amount is a box; a stored 1 x amount line is drawn as an amount
     assert 'class="line-qty" type="number" step="0.0001" value="${qty}"' in row

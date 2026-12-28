@@ -29,6 +29,7 @@ import pytest
 sync_api = pytest.importorskip("playwright.sync_api")
 
 from tests.test_bill_form_widths_browser import (  # noqa: E402,F401
+    JOB,
     MEASURE,
     SLACK,
     _bill_form,
@@ -317,7 +318,7 @@ def test_the_construction_bill_keeps_its_line_controls_in_the_window(
     assert r.status_code == 200, r.text
     try:
         for width in (1264, 1440):
-            page = _bill_form(browser, company, client, width)
+            page = _bill_form(browser, company, client, width + JOB)
             try:
                 m = page.evaluate(MEASURE)
                 _boxes_hold(m)

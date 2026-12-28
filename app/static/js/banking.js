@@ -1357,13 +1357,16 @@ const BankingPage = {
         BankingPage._keepRegPref('open-at', sel.value === 'newest' || sel.value === 'top' ? sel.value : '');
     },
     // Where the newest entries are: the foot of the page read oldest first,
-    // the entry row under the filter bar read newest first.
+    // the entry row at the head of the list read newest first.
     _scrollToNewest() {
         const box = document.getElementById('content');
         if (!box) return;
-        const bar = document.getElementById('reg-filters');
-        if (BankingPage._newestFirst() && bar) {
-            box.scrollTop += bar.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+        const first = document.querySelector('#reg-layout .reg-entry-first');
+        if (BankingPage._newestFirst() && first) {
+            // the table it heads, not the filter bar, which stays at the
+            // foot of the window
+            const list = first.closest('.table-container') || first;
+            box.scrollTop += list.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
         } else {
             box.scrollTop = box.scrollHeight;
         }
@@ -1752,7 +1755,8 @@ const BankingPage = {
         const chosen = f.class_id ? classes.find(c => String(c.id) === f.class_id) || null : null;
         BankingPage._ctx = { accountId: id, accountName: reg.account_name, feedId: feed ? feed.bank_account_id : null, kind, lastReconciled: info.last_reconciled || null, className: reg.class_name || '', classId: chosen && !chosen.is_archived ? chosen.id : null };
 
-        let html = `
+        let html = '';
+        const side = `
             <div class="page-header">
                 <h2>${escapeHtml(reg.account_name)} <span style="font-size:11px; color:var(--gray-400);">${accountLabel(reg, '', '') ? accountLabel(reg, '', '') + ' · ' : ''}${BankingPage._kindLabel(kind)}</span></h2>
                 <div class="btn-group">
@@ -1804,7 +1808,7 @@ const BankingPage = {
         const newestFirst = BankingPage._newestFirst();
         const openAt = BankingPage._openAtChosen();
         const dateBox = `onpointerdown="BankingPage.regDatePointer(this)" onchange="BankingPage.regDateChanged(this, ${id})"`;
-        html += `
+        const regFilterBar = `
             <div class="toolbar" id="reg-filters" data-page-wide data-drawn="${drawing}" data-account="${id}" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
                 onkeydown="BankingPage.regFiltersKey(event, ${id})" onfocusout="BankingPage.regFiltersLeft(event, ${id})">
                 <label for="reg-start" style="font-size:11px;">From</label>
@@ -1879,7 +1883,37 @@ const BankingPage = {
                 ? `<div class="table-container"><table>${head}${entryFirst}<tbody>${rows}${opening}</tbody></table></div>${hiddenNote}${jumpTop}`
                 : `<div class="table-container"><table>${head}<tbody>${opening}${rows}</tbody>${quickRow}</table></div>${hiddenNote}${jumpTop}`;
         }
-        return html;
+        // Side panel layout: the register leads the page, the
+        // filter bar is pinned under it, and the title, buttons and cards sit
+        // in a sticky rail on the right. Every rule is scoped to .reg-layout.
+        const regSideCollapsed = (() => { try { return localStorage.getItem('regSideCollapsed') === '1'; } catch (e) { return false; } })();
+        const regCss = `<style id="reg-layout-css">
+            .reg-layout { display:grid; grid-template-columns:minmax(0,1fr) 240px; gap:12px; align-items:start; }
+            .reg-layout.reg-collapsed { grid-template-columns:minmax(0,1fr) 32px; }
+            .reg-main { min-width:0; display:flex; flex-direction:column; }
+            .reg-main #reg-filters { position:sticky; bottom:0; z-index:5; margin:8px 0 0; box-shadow:0 -2px 4px rgba(0,0,0,0.08); }
+            .reg-side { position:sticky; top:0; display:flex; flex-direction:column; gap:8px; min-width:0; }
+            .reg-side .page-header { display:block; margin:0; padding:8px 10px; }
+            .reg-side .page-header h2 { font-size:13px; margin:0 0 8px; overflow-wrap:anywhere; }
+            .reg-side .page-header h2 span { display:block; margin-top:2px; }
+            .reg-side .btn-group { display:flex; flex-direction:column; gap:4px; }
+            .reg-side .btn-group .btn { width:100%; text-align:left; }
+            .reg-side .card-grid { display:flex !important; flex-direction:column; gap:8px; margin:0 !important; }
+            .reg-side .card-value { font-size:18px; overflow-wrap:anywhere; }
+            .reg-side-toggle { align-self:flex-end; padding:0 8px; }
+            .reg-layout.reg-collapsed .reg-side > :not(.reg-side-toggle) { display:none; }
+            @media (max-width:1000px) {
+                .reg-layout, .reg-layout.reg-collapsed { grid-template-columns:minmax(0,1fr); }
+                .reg-side { position:static; order:-1; }
+                .reg-side-toggle { display:none; }
+                .reg-layout.reg-collapsed .reg-side > :not(.reg-side-toggle) { display:revert; }
+                .reg-side .btn-group { flex-direction:row; flex-wrap:wrap; }
+                .reg-side .btn-group .btn { width:auto; }
+                .reg-side .card-grid { flex-direction:row; flex-wrap:wrap; }
+            }
+        </style>`;
+        const regToggle = `<button type="button" class="btn btn-sm btn-secondary reg-side-toggle" id="reg-side-toggle" title="Hide or show the side panel" aria-controls="reg-side" aria-expanded="${!regSideCollapsed}" onclick="(function(b){var l=document.getElementById('reg-layout');var c=l.classList.toggle('reg-collapsed');b.setAttribute('aria-expanded',String(!c));b.textContent=c?'«':'»';try{localStorage.setItem('regSideCollapsed',c?'1':'0')}catch(e){}})(this)">${regSideCollapsed ? '«' : '»'}</button>`;
+        return `${regCss}<div class="reg-layout${regSideCollapsed ? ' reg-collapsed' : ''}" id="reg-layout"><div class="reg-main">${html}${regFilterBar}</div><aside class="reg-side" id="reg-side" aria-label="Account actions and balances">${regToggle}${side}</aside></div>`;
     },
 
     // The register's ✓ column (#715): R for a line a completed
@@ -2628,11 +2662,17 @@ const BankingPage = {
             BankingPage.tickChanged();
             const head = live.querySelector('.card-header');
             if (head) head.replaceWith(panel.querySelector('.card-header'));
-            const kids = [...fresh.childNodes];
+            // the panel stands in the register's main column: what is beside
+            // it there is drawn again, and so is the side panel
+            const main = live.parentNode;
+            const kids = [...panel.parentNode.childNodes];
             const i = kids.indexOf(panel);
-            [...content.childNodes].forEach(n => { if (n !== live) n.remove(); });
-            kids.slice(0, i).forEach(n => content.insertBefore(n, live));
-            kids.slice(i + 1).forEach(n => content.appendChild(n));
+            [...main.childNodes].forEach(n => { if (n !== live) n.remove(); });
+            kids.slice(0, i).forEach(n => main.insertBefore(n, live));
+            kids.slice(i + 1).forEach(n => main.appendChild(n));
+            const side = document.getElementById('reg-side');
+            const freshSide = fresh.querySelector('#reg-side');
+            if (side && freshSide) side.replaceWith(freshSide);
         }
         if (box) box.scrollTop = at;
     },

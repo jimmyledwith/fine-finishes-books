@@ -2055,6 +2055,9 @@ a:hover { text-decoration: underline; }
     width: calc(100% - 12px);
     max-width: 1348px;
 }
+/* A bill's Job column (BillsPage.jobCellHtml) is 224px more, so that where
+   the window has the room the columns after it still show at rest. */
+.modal.modal--wide:has(#bill-form .line-job) { max-width: 1572px; }
 /* A report asked to fill the window (#1785, ReportsPage.toggleFill): as
    wide as the window, and as tall as it when the report is that long; a
    short report is still only as tall as it is. It starts below the bar

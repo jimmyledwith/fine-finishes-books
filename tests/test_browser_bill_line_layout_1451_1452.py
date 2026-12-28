@@ -151,6 +151,10 @@ FIT = """() => {
 }"""
 
 
+# the bill's own Job column, 220px and its cell's sides
+JOB = 224
+
+
 def _bill_with_summary(browser, company, width):
     vendor = company.get("/api/vendors").json()[0]["id"]
     page, handled = _open_at(browser, company, "#/bills", width=width, height=900)
@@ -203,7 +207,7 @@ def test_at_1280_the_vendor_summary_gives_way_and_the_lines_fit(browser, company
         _company_as(company, kind)
         for width in (1280, 1500):
             where = f"{kind} at {width}px"
-            page = _bill_with_summary(browser, company, width)
+            page = _bill_with_summary(browser, company, width + JOB)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             try:
@@ -219,7 +223,7 @@ def test_the_vendor_summary_stays_beside_lines_that_fit_and_moves_on_a_resize(
 ):
     # a business with no cost codes or classes of its own: its line table
     # is narrow enough to sit beside the summary in a wide window
-    page = _bill_with_summary(browser, company, 1920)
+    page = _bill_with_summary(browser, company, 1920 + JOB)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
@@ -227,7 +231,7 @@ def test_the_vendor_summary_stays_beside_lines_that_fit_and_moves_on_a_resize(
         _lines_fit(m, "wide")
         assert m["beside"], m
         # narrower: the lines no longer fit beside it, so it goes below
-        page.set_viewport_size({"width": 1280, "height": 900})
+        page.set_viewport_size({"width": 1280 + JOB, "height": 900})
         page.wait_for_function(
             "() => document.querySelector('.bill-with-summary--stacked') !== null"
         )
@@ -235,7 +239,7 @@ def test_the_vendor_summary_stays_beside_lines_that_fit_and_moves_on_a_resize(
         _lines_fit(m, "narrowed to 1280")
         assert m["below"], m
         # and wide again, back beside them
-        page.set_viewport_size({"width": 1920, "height": 900})
+        page.set_viewport_size({"width": 1920 + JOB, "height": 900})
         page.wait_for_function(
             "() => document.querySelector('.bill-with-summary--stacked') === null"
         )
