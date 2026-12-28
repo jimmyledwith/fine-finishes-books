@@ -5,7 +5,7 @@ until a job is put under another. downgrade drops the column: the jobs
 stay, all directly under their customer.
 
 Revision ID: d7b3f0a9c254
-Revises: f17c4b9e2a60
+Revises: d94b7c2e1755
 Create Date: 2026-12-22
 """
 
@@ -15,7 +15,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "d7b3f0a9c254"
-down_revision: Union[str, None] = "f17c4b9e2a60"
+down_revision: Union[str, None] = "d94b7c2e1755"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

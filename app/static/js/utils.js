@@ -550,7 +550,7 @@ function toastAction(message, actionLabel, onClick, ms = 8000, dismissLabel = nu
     el.style.gap = '10px';
     const text = document.createElement('span');
     text.textContent = message;
-    text.style.wordBreak = 'break-all';
+    text.style.overflowWrap = 'anywhere';  // a long path breaks, the words around it do not
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-sm btn-secondary';
@@ -1804,6 +1804,11 @@ function openModal(title, html, opts) {
     $('#modal-overlay').classList.remove('hidden');
     const modal = $('#modal');
     modal.classList.toggle('modal--wide', !!(opts && opts.wide));
+    // opts.fill: as large as the window allows (a report asked to fill it,
+    // #1785); the overlay gives up its margin at the top for it
+    const fill = !!(opts && opts.fill);
+    modal.classList.toggle('modal--fill', fill);
+    $('#modal-overlay').classList.toggle('modal-overlay--fill', fill);
     // No address of its own until the router gives it one (a document, a
     // page, a report view: App.dialogAddressed); over a plain form the
     // toolbar's Back is inert, and sits under the overlay (App.syncBack).
@@ -1859,6 +1864,8 @@ function closeModal(opts) {
     const wasOpen = !overlay.classList.contains('hidden');
     overlay.classList.add('hidden');
     $('#modal').classList.remove('modal--wide');
+    $('#modal').classList.remove('modal--fill');
+    overlay.classList.remove('modal-overlay--fill');
     delete $('#modal').dataset.address;
     if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
     if (wasOpen) _modalCloses++;
@@ -2569,7 +2576,8 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
  * capture listener above); one a locked sign-in may not use is never drawn
  * (as rowAction leaves it out). A menu with nothing drawn draws no button,
  * and one whose items the passes hid all is hidden with its button
- * (RowMore.prune, from App.rolePass). cls 'btn-danger' or data-destructive
+ * (RowMore.prune, from App.rolePass). `label` names the button where it is
+ * not a row's More (a report's Save As). cls 'btn-danger' or data-destructive
  * marks the destructive item (Void), drawn in the danger color.
  *
  * Enter, Space or Down on the button open the menu at its first item (Up
@@ -2597,12 +2605,12 @@ function rowMenuItem(label, onclick, { cls = '', attrs = '', off = '', read = fa
         + ` title="${why}" aria-labelledby="${id}-label" aria-describedby="${id}">`
         + `<span id="${id}-label">${label}</span><span class="row-more-why" id="${id}">${why}</span></button>`;
 }
-function rowMore(items) {
+function rowMore(items, label = 'More') {
     const drawn = (items || []).filter(Boolean);
     if (!drawn.length) return '';
     const n = ++_rowMoreSeq;
     return `<span class="row-more" data-row-more><button type="button" class="btn btn-sm btn-secondary row-more-btn"`
-        + ` id="row-more-btn-${n}" aria-haspopup="menu" aria-expanded="false" aria-controls="row-more-${n}">More</button>`
+        + ` id="row-more-btn-${n}" aria-haspopup="menu" aria-expanded="false" aria-controls="row-more-${n}">${label}</button>`
         + `<span class="row-more-menu" role="menu" id="row-more-${n}" aria-labelledby="row-more-btn-${n}" hidden>${drawn.join('')}</span></span>`;
 }
 const RowMore = {
@@ -3739,6 +3747,15 @@ const PaymentClass = {
             want = ClassWarn.enabled() || !def || !has(String(def.id)) ? '' : String(def.id);
         }
         if (has(want)) select.value = want;
+    },
+    // An edit opens on the class the payment was saved with, and keeps it:
+    // the box follows the documents applied only on a new payment.
+    keep(select, classId) {
+        if (!select || select.tagName !== 'SELECT') return;
+        const own = classId ? String(classId) : '';
+        if (![...select.options].some(o => o.value === own)) return;
+        select.value = own;
+        select.dataset.edited = '1';
     },
 };
 
