@@ -1111,7 +1111,7 @@ const PaymentsPage = {
             }
             PaymentsPage._requestKey = null;
             if ((typeof Replace !== 'undefined' && Replace.replacing(form)) && saved) toastPosted(`Payment voided and replaced by payment #${saved.id}`);
-            else toastPosted('Payment recorded');
+            else if (andNew || typeof HomePage === 'undefined' || !(await HomePage.offerDeposit(saved))) toastPosted('Payment recorded');
             if (andNew) await PaymentsPage._newAfterSave(data.date);
             else App.refresh();
         } catch (err) {
