@@ -19,28 +19,29 @@ const HomePage = {
 
     on() { return document.documentElement.hasAttribute('data-entry-home'); },
 
+    // name: put in the company's own words where it is drawn (Terms.text).
     // do: opens the form. see: the list's page. write: only enters things.
     MONEY_IN: [
-        { id: 'estimate', label: 'Estimate', note: 'Price a job', do: 'EstimatesPage.showForm()', see: '#/estimates' },
-        { id: 'invoice', label: 'Invoice', note: 'Bill the customer', do: 'InvoicesPage.showForm()', see: '#/invoices' },
-        { id: 'payment', label: 'Receive Payment', note: 'A check or card came in', do: 'PaymentsPage.showForm()', see: '#/payments' },
-        { id: 'deposit', label: 'Make Deposit', note: 'Take it to the bank', go: '#/deposits' },
+        { id: 'estimate', name: 'Estimate', note: 'Price a job', do: 'EstimatesPage.showForm()', see: '#/estimates' },
+        { id: 'invoice', name: 'Invoice', note: 'Bill the customer', do: 'InvoicesPage.showForm()', see: '#/invoices' },
+        { id: 'payment', name: 'Receive Payment', note: 'A check or card came in', do: 'PaymentsPage.showForm()', see: '#/payments' },
+        { id: 'deposit', name: 'Make Deposit', note: 'Take it to the bank', go: '#/deposits' },
     ],
     MONEY_OUT: [
-        { id: 'bill', label: 'Enter Bill', note: 'You pay it later', do: 'BillsPage.showForm()', see: '#/bills' },
-        { id: 'paybill', label: 'Pay Bills', note: 'Pay what you owe', do: 'BillsPage.showPayForm()' },
+        { id: 'bill', name: 'Enter Bill', note: 'You pay it later', do: 'BillsPage.showForm()', see: '#/bills' },
+        { id: 'paybill', name: 'Pay Bills', note: 'Pay what you owe', do: 'BillsPage.showPayForm()' },
     ],
     PAID_NOW: [
-        { id: 'expense', label: 'Enter Expense', note: 'Already paid: check, cash, debit', do: 'ExpensesPage.showForm()', see: '#/expenses' },
-        { id: 'charge', label: 'Card Charge', note: 'Put on a credit card', do: 'CCChargesPage.showForm()', see: '#/cc-charges' },
+        { id: 'expense', name: 'Enter Expense', note: 'Already paid: check, cash, debit', do: 'ExpensesPage.showForm()', see: '#/expenses' },
+        { id: 'charge', name: 'Card Charge', note: 'Put on a credit card', do: 'CCChargesPage.showForm()', see: '#/cc-charges' },
     ],
     LOOK_UP: [
-        { id: 'jobs', label: 'Jobs', go: '#/jobs', add: 'JobsPage.showForm()', what: 'job' },
-        { id: 'customers', label: 'Customers', go: '#/customers', add: 'CustomersPage.showForm()', what: 'customer' },
-        { id: 'vendors', label: 'Vendors & Subs', go: '#/vendors', add: 'VendorsPage.showForm()', what: 'vendor' },
-        { id: 'items', label: 'Items', go: '#/items', add: 'ItemsPage.showForm()', what: 'item' },
-        { id: 'banking', label: 'Bank Accounts', go: '#/banking' },
-        { id: 'reports', label: 'Reports', go: '#/reports' },
+        { id: 'jobs', name: 'Jobs', go: '#/jobs', add: 'JobsPage.showForm()', what: 'job' },
+        { id: 'customers', name: 'Customers', go: '#/customers', add: 'CustomersPage.showForm()', what: 'customer' },
+        { id: 'vendors', name: 'Vendors & Subs', go: '#/vendors', add: 'VendorsPage.showForm()', what: 'vendor' },
+        { id: 'items', name: 'Items', go: '#/items', add: 'ItemsPage.showForm()', what: 'item' },
+        { id: 'banking', name: 'Bank Accounts', go: '#/banking' },
+        { id: 'reports', name: 'Reports', go: '#/reports' },
     ],
 
     async render() {
@@ -56,18 +57,18 @@ const HomePage = {
                     <section aria-labelledby="home-now"><h3 id="home-now">Already paid</h3><ul class="home-steps home-steps--gap">${HomePage.PAID_NOW.map(s => HomePage._step(s)).join('')}</ul></section>
                 </div>
                 <section aria-labelledby="home-look"><h3 id="home-look">Look something up</h3><ul class="home-look">${HomePage.LOOK_UP.map(s => `
-                    <li class="home-item"><a class="home-item__go" href="${s.go}">${escapeHtml(s.label)}</a>${s.add ? `<button type="button" class="home-item__add" data-write onclick="${s.add}" aria-label="New ${s.what}">+ New</button>` : ''}</li>`).join('')}</ul></section>
+                    <li class="home-item"><a class="home-item__go" href="${s.go}">${escapeHtml(Terms.text(s.name))}</a>${s.add ? `<button type="button" class="home-item__add" data-write onclick="${s.add}" aria-label="New ${s.what}">+ New</button>` : ''}</li>`).join('')}</ul></section>
             </div>`;
     },
 
     _step(s, waiting) {
-        const inner = `<span class="home-step__label">${escapeHtml(s.label)}</span>
-            <span class="home-step__note">${escapeHtml(s.note)}</span>
+        const inner = `<span class="home-step__label">${escapeHtml(Terms.text(s.name))}</span>
+            <span class="home-step__note">${escapeHtml(Terms.text(s.note))}</span>
             ${waiting ? `<span class="home-step__wait">${escapeHtml(waiting)}</span>` : ''}`;
         return `<li class="home-step" data-step="${s.id}">
             ${s.go ? `<a class="home-step__go" href="${s.go}">${inner}</a>`
                 : `<button type="button" class="home-step__go" data-write onclick="${s.do}">${inner}</button>`}
-            ${s.see ? `<a class="home-step__see" href="${s.see}" aria-label="See all: ${escapeHtml(s.label)}">See all</a>` : ''}
+            ${s.see ? `<a class="home-step__see" href="${s.see}" aria-label="See all: ${escapeHtml(Terms.text(s.name))}">See all</a>` : ''}
         </li>`;
     },
 
