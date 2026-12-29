@@ -870,7 +870,9 @@ jobs:
           # needs playwright's Chromium.
           # 609: test_browser_fine_finishes_screens.py, Fine Finishes Books' own
           # browser test file, the same.
-          MAX_SKIPS: "609"
+          # +1: tests/test_browser_fine_finishes_home.py (Fine Finishes Books' front page)
+          # skips as one module without playwright, as the others here do.
+          MAX_SKIPS: "610"
         run: |
           total=0
           for f in shards/*/skips.txt; do
