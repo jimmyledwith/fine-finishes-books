@@ -868,7 +868,9 @@ jobs:
           # needs the PDF engine.
           # 608: test_browser_report_fill_1785.py is a browser test file, which
           # needs playwright's Chromium.
-          MAX_SKIPS: "608"
+          # 609: test_browser_fine_finishes_screens.py, Fine Finishes Books' own
+          # browser test file, the same.
+          MAX_SKIPS: "609"
         run: |
           total=0
           for f in shards/*/skips.txt; do

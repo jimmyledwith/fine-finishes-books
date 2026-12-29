@@ -228,7 +228,7 @@ test('the cut is opt-in: only a select marked data-cbx-fit gets it', () => {
     for (const f of fs.readdirSync(dir)) {
         if (f.endsWith('.js') && f !== 'combobox.js' && fs.readFileSync(path.join(dir, f), 'utf8').includes('data-cbx-fit')) marked.push(f);
     }
-    assert.deepEqual(marked, ['bill_quick_entry.js', 'bills.js']);
+    assert.deepEqual(marked.sort(), ['bill_quick_entry.js', 'bills.js']);
     const bqe = fs.readFileSync(path.join(dir, 'bill_quick_entry.js'), 'utf8');
     assert.match(bqe, /<select class="line-job" data-cbx-fit>/);
 });
