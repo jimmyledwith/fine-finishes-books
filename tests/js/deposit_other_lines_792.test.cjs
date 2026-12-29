@@ -36,6 +36,7 @@ function load({ routes = {}, construction = false } = {}) {
         formatDate: s => s || '',
         todayISO: () => '2026-11-12',
         T: s => s,
+        JobPicker: { nest: () => '' },
         Terms: { isConstruction: () => construction },
         App: { settings: {}, navigate() {} },
         ClassWarn: { enabled: () => false, okValue: () => true },

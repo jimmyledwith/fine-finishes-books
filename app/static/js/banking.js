@@ -70,7 +70,7 @@ const BankingPage = {
                     <div class="bank-overview-account">
                         <div class="card-header">${escapeHtml(a.name)} <span id="${id}-kind" style="font-size:10px; color:var(--gray-400);">${accountLabel(a, '', '') ? accountLabel(a, '', '') + ' · ' : ''}${BankingPage._kindLabel(a.bank_kind)}</span></div>
                         <div id="${id}-feed" style="font-size:12px; color:var(--gray-400);">
-                            ${a.feed ? `${escapeHtml(a.feed.bank_name || a.feed.name)} ${a.feed.last_four ? '****' + a.feed.last_four : ''}` : 'No bank feed'}
+                            ${a.feed ? BankingPage._bankDetails(a) : 'No bank feed'}
                         </div>
                     </div>
                     <div class="bank-overview-fact">
@@ -91,6 +91,16 @@ const BankingPage = {
         }
         html += BankingPage._feedCards(feed, mercury, feeds, rows);
         return html;
+    },
+
+    // An account's bank details on its row: the name typed for its statement,
+    // the bank and the last four digits. The bank's name used to take the
+    // place of the name typed, which was then shown nowhere (#1708). A name
+    // that only repeats the account's or the bank's is left out.
+    _bankDetails(a) {
+        const { name, bank_name: bank, last_four: last } = a.feed;
+        const typed = name && !(bank && (name === bank || name === a.name)) ? name : '';
+        return [typed, bank].filter(Boolean).map(escapeHtml).join(' · ') + (last ? ` ****${escapeHtml(last)}` : '');
     },
 
     // ------------------------------------------------------------------
@@ -1051,14 +1061,16 @@ const BankingPage = {
         // Mercury feeds bank accounts only
         const bankOnly = !!feedRow && feedRow.source === 'mercury';
         const free = bankAccts.filter(a => !taken.has(a.id) && (!bankOnly || a.bank_kind === 'bank'));
+        BankingPage._accountFormChoices = free;
         const opts = free.map(a => `<option value="${a.id}">${accountLabel(a)} (${BankingPage._kindLabel(a.bank_kind)})</option>`).join('');
         openModal('New Bank Account', `
             <form onsubmit="BankingPage.saveAccount(event)" data-amount-form>
                 <div class="form-grid">
                     <div class="form-group full-width"><label>Ledger account *</label>
-                        <select name="account_id" onchange="BankingPage._toggleNewAcct(this); BankingPage._showLedgerBalance(this.form)">
+                        <select name="account_id" aria-describedby="acct-choice-note" onchange="BankingPage._toggleNewAcct(this); BankingPage._showLedgerBalance(this.form)">
                             ${opts}<option value="__new__">+ Create a new chart account…</option>
-                        </select></div>
+                        </select>
+                        <div id="acct-choice-note" style="font-size:11px; margin-top:4px;" role="status"></div></div>
                     <div id="new-acct-fields" class="form-group full-width" style="display:${free.length ? 'none' : 'block'};">
                         <div class="form-grid">
                             <div class="form-group"><label>Account name</label><input name="new_name"></div>
@@ -1087,12 +1099,31 @@ const BankingPage = {
         const sel = document.querySelector('select[name=account_id]');
         if (!free.length) { if (sel) sel.value = '__new__'; }
         else if (sel && accountId != null && free.some(a => a.id === accountId)) sel.value = String(accountId);
-        if (sel) BankingPage._showLedgerBalance(sel.form);
+        if (sel) {
+            BankingPage._sayAccountChoice(sel);
+            BankingPage._showLedgerBalance(sel.form);
+        }
     },
 
     _toggleNewAcct(sel) {
         const box = $('#new-acct-fields');
         if (box) box.style.display = sel.value === '__new__' ? 'block' : 'none';
+        BankingPage._sayAccountChoice(sel);
+    },
+
+    // What Save will do with the account chosen, said under the list: the
+    // form opens on an account already in the chart, and someone expecting
+    // a new one saw nothing appear (#1708).
+    _sayAccountChoice(sel) {
+        const note = $('#acct-choice-note');
+        if (!note) return;
+        const acct = BankingPage._formAccount(sel.value);
+        note.textContent = acct
+            ? `These bank details will be added to your existing account: ${acct.name}. No new account is created.`
+            : 'A new account will be created with these bank details.';
+    },
+    _formAccount(value) {
+        return (BankingPage._accountFormChoices || []).find(a => String(a.id) === String(value)) || null;
     },
 
     // What the books already say about the chosen account on the As-of
@@ -1125,6 +1156,8 @@ const BankingPage = {
         const form = e.target;
         try {
             let accountId = form.account_id.value;
+            const existing = BankingPage._formAccount(accountId);
+            let done = existing ? `Bank details added to your existing account: ${existing.name}.` : 'Bank details added.';
             if (accountId === '__new__') {
                 const kind = form.new_kind.value;
                 const created = await API.post('/accounts', {
@@ -1134,6 +1167,7 @@ const BankingPage = {
                     bank_kind: kind,
                 });
                 accountId = created.id;
+                done = `New account created: ${form.new_name.value}. Its bank details are saved.`;
             }
             const body = {
                 name: form.name.value,
@@ -1161,9 +1195,9 @@ const BankingPage = {
             if (feedRow) {
                 // the page under the dialog still holds the other rows' choices
                 await BankingPage._mapFeedRow(feedRow.source, feedRow.row, parseInt(accountId, 10));
-                toast(`Bank account created. ${feedRow.rowName} imports into it.`);
+                toast(`${done} ${feedRow.rowName} imports into it.`);
             } else {
-                toast('Bank account created');
+                toast(done);
             }
             closeModal();
             const importFor = BankingPage._accountFormImportFor;
@@ -1323,13 +1357,16 @@ const BankingPage = {
         BankingPage._keepRegPref('open-at', sel.value === 'newest' || sel.value === 'top' ? sel.value : '');
     },
     // Where the newest entries are: the foot of the page read oldest first,
-    // the entry row under the filter bar read newest first.
+    // the entry row at the head of the list read newest first.
     _scrollToNewest() {
         const box = document.getElementById('content');
         if (!box) return;
-        const bar = document.getElementById('reg-filters');
-        if (BankingPage._newestFirst() && bar) {
-            box.scrollTop += bar.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+        const first = document.querySelector('#reg-layout .reg-entry-first');
+        if (BankingPage._newestFirst() && first) {
+            // the table it heads, not the filter bar, which stays at the
+            // foot of the window
+            const list = first.closest('.table-container') || first;
+            box.scrollTop += list.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
         } else {
             box.scrollTop = box.scrollHeight;
         }
@@ -1718,7 +1755,8 @@ const BankingPage = {
         const chosen = f.class_id ? classes.find(c => String(c.id) === f.class_id) || null : null;
         BankingPage._ctx = { accountId: id, accountName: reg.account_name, feedId: feed ? feed.bank_account_id : null, kind, lastReconciled: info.last_reconciled || null, className: reg.class_name || '', classId: chosen && !chosen.is_archived ? chosen.id : null };
 
-        let html = `
+        let html = '';
+        const side = `
             <div class="page-header">
                 <h2>${escapeHtml(reg.account_name)} <span style="font-size:11px; color:var(--gray-400);">${accountLabel(reg, '', '') ? accountLabel(reg, '', '') + ' · ' : ''}${BankingPage._kindLabel(kind)}</span></h2>
                 <div class="btn-group">
@@ -1770,7 +1808,7 @@ const BankingPage = {
         const newestFirst = BankingPage._newestFirst();
         const openAt = BankingPage._openAtChosen();
         const dateBox = `onpointerdown="BankingPage.regDatePointer(this)" onchange="BankingPage.regDateChanged(this, ${id})"`;
-        html += `
+        const regFilterBar = `
             <div class="toolbar" id="reg-filters" data-page-wide data-drawn="${drawing}" data-account="${id}" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;"
                 onkeydown="BankingPage.regFiltersKey(event, ${id})" onfocusout="BankingPage.regFiltersLeft(event, ${id})">
                 <label for="reg-start" style="font-size:11px;">From</label>
@@ -1845,7 +1883,37 @@ const BankingPage = {
                 ? `<div class="table-container"><table>${head}${entryFirst}<tbody>${rows}${opening}</tbody></table></div>${hiddenNote}${jumpTop}`
                 : `<div class="table-container"><table>${head}<tbody>${opening}${rows}</tbody>${quickRow}</table></div>${hiddenNote}${jumpTop}`;
         }
-        return html;
+        // Side panel layout: the register leads the page, the
+        // filter bar is pinned under it, and the title, buttons and cards sit
+        // in a sticky rail on the right. Every rule is scoped to .reg-layout.
+        const regSideCollapsed = (() => { try { return localStorage.getItem('regSideCollapsed') === '1'; } catch (e) { return false; } })();
+        const regCss = `<style id="reg-layout-css">
+            .reg-layout { display:grid; grid-template-columns:minmax(0,1fr) 240px; gap:12px; align-items:start; }
+            .reg-layout.reg-collapsed { grid-template-columns:minmax(0,1fr) 32px; }
+            .reg-main { min-width:0; display:flex; flex-direction:column; }
+            .reg-main #reg-filters { position:sticky; bottom:0; z-index:5; margin:8px 0 0; box-shadow:0 -2px 4px rgba(0,0,0,0.08); }
+            .reg-side { position:sticky; top:0; display:flex; flex-direction:column; gap:8px; min-width:0; }
+            .reg-side .page-header { display:block; margin:0; padding:8px 10px; }
+            .reg-side .page-header h2 { font-size:13px; margin:0 0 8px; overflow-wrap:anywhere; }
+            .reg-side .page-header h2 span { display:block; margin-top:2px; }
+            .reg-side .btn-group { display:flex; flex-direction:column; gap:4px; }
+            .reg-side .btn-group .btn { width:100%; text-align:left; }
+            .reg-side .card-grid { display:flex !important; flex-direction:column; gap:8px; margin:0 !important; }
+            .reg-side .card-value { font-size:18px; overflow-wrap:anywhere; }
+            .reg-side-toggle { align-self:flex-end; padding:0 8px; }
+            .reg-layout.reg-collapsed .reg-side > :not(.reg-side-toggle) { display:none; }
+            @media (max-width:1000px) {
+                .reg-layout, .reg-layout.reg-collapsed { grid-template-columns:minmax(0,1fr); }
+                .reg-side { position:static; order:-1; }
+                .reg-side-toggle { display:none; }
+                .reg-layout.reg-collapsed .reg-side > :not(.reg-side-toggle) { display:revert; }
+                .reg-side .btn-group { flex-direction:row; flex-wrap:wrap; }
+                .reg-side .btn-group .btn { width:auto; }
+                .reg-side .card-grid { flex-direction:row; flex-wrap:wrap; }
+            }
+        </style>`;
+        const regToggle = `<button type="button" class="btn btn-sm btn-secondary reg-side-toggle" id="reg-side-toggle" title="Hide or show the side panel" aria-controls="reg-side" aria-expanded="${!regSideCollapsed}" onclick="(function(b){var l=document.getElementById('reg-layout');var c=l.classList.toggle('reg-collapsed');b.setAttribute('aria-expanded',String(!c));b.textContent=c?'«':'»';try{localStorage.setItem('regSideCollapsed',c?'1':'0')}catch(e){}})(this)">${regSideCollapsed ? '«' : '»'}</button>`;
+        return `${regCss}<div class="reg-layout${regSideCollapsed ? ' reg-collapsed' : ''}" id="reg-layout"><div class="reg-main">${html}${regFilterBar}</div><aside class="reg-side" id="reg-side" aria-label="Account actions and balances">${regToggle}${side}</aside></div>`;
     },
 
     // The register's ✓ column (#715): R for a line a completed
@@ -2594,11 +2662,17 @@ const BankingPage = {
             BankingPage.tickChanged();
             const head = live.querySelector('.card-header');
             if (head) head.replaceWith(panel.querySelector('.card-header'));
-            const kids = [...fresh.childNodes];
+            // the panel stands in the register's main column: what is beside
+            // it there is drawn again, and so is the side panel
+            const main = live.parentNode;
+            const kids = [...panel.parentNode.childNodes];
             const i = kids.indexOf(panel);
-            [...content.childNodes].forEach(n => { if (n !== live) n.remove(); });
-            kids.slice(0, i).forEach(n => content.insertBefore(n, live));
-            kids.slice(i + 1).forEach(n => content.appendChild(n));
+            [...main.childNodes].forEach(n => { if (n !== live) n.remove(); });
+            kids.slice(0, i).forEach(n => main.insertBefore(n, live));
+            kids.slice(i + 1).forEach(n => main.appendChild(n));
+            const side = document.getElementById('reg-side');
+            const freshSide = fresh.querySelector('#reg-side');
+            if (side && freshSide) side.replaceWith(freshSide);
         }
         if (box) box.scrollTop = at;
     },
@@ -4784,7 +4858,8 @@ const BankingPage = {
     // File import (OFX/QFX/QBO; CSV: Bank of America, Chase checking/credit,
     // PayPal, or any file whose header names a date, a description and an
     // amount — and, for one that doesn't, a step that asks which column is
-    // which) — needs a feed on the account; offers to create one.
+    // which) — needs the account's bank details; asks for them the first
+    // time, in the user's words (#1708).
     // ------------------------------------------------------------------
     _csvMapping: null,   // the mapping step's answer, sent with preview and import
     _csvLayout: null,    // the columns and sample rows the step shows
@@ -4793,7 +4868,10 @@ const BankingPage = {
         const feeds = await API.get('/banking/accounts');
         const feed = feeds.find(f => f.account_id === accountId);
         if (!feed) {
-            if (confirm('Importing needs a bank feed (statement identity) on this account. Create one now?')) BankingPage.showAccountForm(accountId, null, true);
+            const ctx = BankingPage._ctx;
+            const account = (ctx && ctx.accountId === accountId && ctx.accountName) || 'this account';
+            if (confirm(`Before the first file goes into ${account}, SlowBooks Pro asks for the account's bank details. `
+                + 'It keeps them, so you are asked only once. Enter them now?')) BankingPage.showAccountForm(accountId, null, true);
             return;
         }
         const feedId = feed.id;

@@ -71,7 +71,7 @@ def test_the_date_sticks_after_a_post_in_the_row_and_the_dialog(browser):
         assert page.get_attribute("#qe-date", "data-carried") == "2026-10-10"
 
         # and so does + Entry
-        page.click("text=+ Entry")
+        page.click("#reg-side >> text=+ Entry")
         page.wait_for_selector("#entry-payee")
         assert page.input_value("#modal-body [name='date']") == "2026-10-10"
         assert (
@@ -195,7 +195,7 @@ def test_minus_still_types_a_minus_in_the_amount_boxes(browser):
         page.focus("#qe-out")
         page.keyboard.type("-12.5")
         assert page.input_value("#qe-out") == "-12.5"
-        page.click("text=+ Entry")
+        page.click("#reg-side >> text=+ Entry")
         page.wait_for_selector("#entry-payee")
         page.focus("#modal-body [name='amount']")
         page.keyboard.type("-40")
@@ -516,7 +516,7 @@ def test_a_new_entry_keeps_the_dates_and_comes_into_view(browser):
         # the register opens at its foot (#728); scrolled back to the top
         page.evaluate("() => { document.getElementById('content').scrollTop = 0; }")
         assert page.evaluate(SCROLLED) == 0
-        page.click("text=+ Entry")
+        page.click("#reg-side >> text=+ Entry")
         page.wait_for_selector("#entry-payee")
         page.fill("#modal-body [name='date']", "2026-10-20")
         page.fill("#modal-body [name='amount']", "-40")
@@ -649,7 +649,7 @@ def test_a_feed_action_keeps_the_dates_and_the_place_on_the_page(browser):
             "(tr) => { tr.scrollIntoView({ block: 'center' });"
             " return document.getElementById('content').scrollTop; }"
         )
-        assert top > 200
+        assert top > 50  # the title and cards are beside the list, not above
         page.evaluate(REDRAW_AT_THE_TOP)
         row.locator("button", has_text="Exclude").click()
         page.wait_for_function(
@@ -676,7 +676,7 @@ def test_an_entry_the_class_leaves_out_is_said_so(browser):
     at = "#/banking/1?class_id=2"
     page = _ledger_page(browser, ledger, at, classes=CLASSES)
     try:
-        page.click("text=+ Entry")
+        page.click("#reg-side >> text=+ Entry")
         page.wait_for_selector("#entry-payee")
         page.fill("#modal-body [name='date']", "2026-09-02")
         page.fill("#modal-body [name='amount']", "-9")
@@ -702,7 +702,7 @@ def test_a_new_entry_takes_the_class_the_register_is_shown_for(browser):
     at = "#/banking/1?class_id=2"
     page = _ledger_page(browser, ledger, at, classes=CLASSES)
     try:
-        page.click("text=+ Entry")
+        page.click("#reg-side >> text=+ Entry")
         page.wait_for_selector("#entry-payee")
         assert page.input_value("#modal-body [name='class_id']") == "2"
         page.fill("#modal-body [name='date']", "2026-09-02")
@@ -719,7 +719,7 @@ def test_a_new_entry_takes_the_class_the_register_is_shown_for(browser):
         )
 
         _visit(page, "#/banking/1?class_id=3", "#reg-quick-entry-off")
-        page.click("text=+ Entry")
+        page.click("#reg-side >> text=+ Entry")
         page.wait_for_selector("#entry-payee")
         assert page.input_value("#modal-body [name='class_id']") == "1"
     finally:
@@ -851,9 +851,10 @@ def test_a_from_typed_a_key_at_a_time_applies_once_the_bar_is_left(browser):
         )
         # the register drawn again, the keyboard is past the bar, not lost
         page.wait_for_function(OUT_OF_BAR)
+        # the bar is under the list, so the stop after it is the side panel
         page.wait_for_function(
-            "() => !!document.getElementById('reg-quick-entry')"
-            " && document.getElementById('reg-quick-entry').contains(document.activeElement)"
+            "() => !!document.getElementById('reg-side')"
+            " && document.getElementById('reg-side').contains(document.activeElement)"
         )
     finally:
         page.close()
@@ -1517,11 +1518,10 @@ def test_a_filter_changed_by_hand_leaves_the_page_where_it_was(browser):
     page = _ledger_page(browser, ledger, "#/banking/1")
     try:
         page.wait_for_function(ELEMENT_IN_VIEW, arg="#reg-quick-entry")
-        # scrolled up by hand to the filter bar, the page not at its top
+        # scrolled up by hand (the filter bar stays in view), not to the top
         top = page.evaluate(
-            "() => { document.getElementById('reg-filters')"
-            ".scrollIntoView({ block: 'start' });"
-            " return document.getElementById('content').scrollTop; }"
+            "() => { const box = document.getElementById('content');"
+            " box.scrollTop = 400; return box.scrollTop; }"
         )
         assert top > 50
         _redrawn(page)

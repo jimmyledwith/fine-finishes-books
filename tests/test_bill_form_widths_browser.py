@@ -60,6 +60,10 @@ MEASURE = """() => {
     };
 }"""
 
+# Enter Bill and Edit Bill have a Job column beside the ones measured here
+# (BillsPage.jobCellHtml): 220px and its cell's sides.
+JOB = 224
+
 # A classic horizontal scroll bar's height on macOS and Windows.
 BAR = 17
 
@@ -91,7 +95,7 @@ def _boxes_hold(m):
 def test_at_the_agents_window_every_column_shows_at_rest(
     browser, company, books, classed, client
 ):
-    page = _bill_form(browser, company, client, 1264)  # the agents' window
+    page = _bill_form(browser, company, client, 1264 + JOB)  # the agents' window
     try:
         m = page.evaluate(MEASURE)
         _boxes_hold(m)
@@ -173,7 +177,7 @@ def test_a_construction_bill_shows_every_column_at_the_agents_window(
     assert r.status_code == 200, r.text
     try:
         for width in (1264, 1440):
-            page = _bill_form(browser, company, client, width)
+            page = _bill_form(browser, company, client, width + JOB)
             try:
                 m = page.evaluate(MEASURE)
                 _boxes_hold(m)
@@ -244,7 +248,8 @@ def test_a_construction_bill_keeps_its_use_tax_column_inside_the_window(
                 )
                 assert r.status_code in (200, 201, 400, 409), r.text
                 page, handled = _open(browser, company)
-                page.set_viewport_size({"width": width, "height": 821})
+                job = JOB if form.startswith("BillsPage") else 0
+                page.set_viewport_size({"width": width + job, "height": 821})
                 _visit(page, handled, "#/bills")
                 page.evaluate(f"async () => {{ await {form}; }}")
                 page.wait_for_function(OPEN, timeout=5000)

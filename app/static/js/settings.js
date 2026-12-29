@@ -921,7 +921,7 @@ const SettingsPage = {
                         s.company_type === 'construction' ? { name: 'Estimate style', id: 'estimate-style-help', text: 'How a new estimate is laid out; an estimate that already uses packages, allowances, alternates or markups opens as a commercial bid.' } : null,
                         s.company_type === 'construction' ? { name: 'Default markup (%)', id: 'estimate-default-markup-help', hidden: s.estimate_style !== 'line_markup', text: 'A new estimate line starts with this markup on its cost; change it on any line.' } : null,
                         { name: 'Company Type', id: 'company-type-help', text: 'Nonprofit shows donors, pledges, donations and funds in place of customers, invoices, sales receipts and classes, and adds the net-asset accounts and statements. Construction adds the contractor accounts (retainage, customer deposits, use tax, Construction in Progress), the standard cost codes (only if you have none of your own yet), and a Sub vendor type. Your data does not change; switch back any time.' },
-                        { name: 'Entity type', id: 'entity-type-help', text: "Your company's legal form. It decides which tax return applies and, chosen before the first posting, the equity accounts: owner's equity and draw; partner capital and distributions; or common stock, paid-in capital and shareholder distributions. Once the books have postings the chart is yours to rename under Chart of Accounts; nothing is reseeded. It never changes your books." },
+                        { name: 'Entity type', id: 'entity-type-help', text: "Your company's legal form. It decides which tax return applies and, chosen before the first posting, the equity accounts: owner's equity and draw; partner capital and distributions; or common stock, paid-in capital and shareholder distributions. A nonprofit corporation files Form 990 and keeps the equity accounts it has; donor words and the net-asset accounts come with Company Type. Once the books have postings the chart is yours to rename under Chart of Accounts; nothing is reseeded. It never changes your books." },
                         { name: 'Taxed as', id: 'llc-tax-election-help', hidden: s.entity_type !== 'llc', text: 'How this LLC is taxed. A single-member LLC taxed as a sole proprietor files Schedule C; the others file a partnership or corporate return.' },
                         { name: 'Use account numbers', id: 'use-account-numbers-help', text: 'On, the chart has a Number column, accounts list by number, and every picker and report names an account "6100 - Name". Off, for a business that does not number its accounts: the number is left off the chart, the pickers, the reports and the PDFs, accounts list by name within their type, and an imported account without a number stays without one. A number is optional either way; an account keeps the number it has.' },
                         { name: 'First month of fiscal year', id: 'fiscal-year-start-month-help', hidden: SettingsPage._isPeriodScheme(s.fiscal_calendar), text: "Reports' This/Last Fiscal Year presets, the dashboard's profit and nonprofit mode's year to date follow it. Payroll forms stay on the calendar year." },
@@ -965,9 +965,7 @@ const SettingsPage = {
                             <input id="estimate-default-markup" name="estimate_default_markup_pct" aria-describedby="estimate-default-markup-help" type="number" step="0.0001" min="0" max="1000" value="${escapeHtml(s.estimate_default_markup_pct || '')}"></div>` : ''}
                         <div class="form-group full-width"><label for="company-type">Company Type</label>
                             <select id="company-type" name="company_type" aria-describedby="company-type-help" data-prev="${s.company_type === 'nonprofit' ? 'nonprofit' : (s.company_type === 'construction' ? 'construction' : 'business')}" onchange="SettingsPage.changeCompanyType(this)">
-                                <option value="business" ${(s.company_type !== 'nonprofit' && s.company_type !== 'construction') ? 'selected' : ''}>Business</option>
-                                <option value="nonprofit" ${s.company_type === 'nonprofit' ? 'selected' : ''}>Nonprofit</option>
-                                <option value="construction" ${s.company_type === 'construction' ? 'selected' : ''}>Construction</option>
+                                ${SettingsPage.companyTypeOptions(s.company_type)}
                             </select>
                         </div>
                         <div class="form-group"><label for="entity-type">Entity type</label>
@@ -1872,11 +1870,14 @@ const SettingsPage = {
                     ])}</div>
                     <div style="display:flex; gap:8px; margin-bottom:12px;" data-admin data-write>
                         <button type="button" class="btn btn-primary" onclick="SettingsPage.createBackup()">Create Backup</button>
-                        <button type="button" class="btn btn-secondary" id="restore-file-btn"
+                        <button type="button" class="btn btn-secondary" id="restore-file-btn" aria-describedby="restore-file-note"
                             onclick="document.getElementById('restore-file-input').click()">Restore from a file…</button>
                         <input type="file" id="restore-file-input" name="restore_file" accept=".db" hidden
                             aria-label="Backup file to restore from" onchange="SettingsPage.restoreFromFile(this)">
                     </div>
+                    <!-- a page cannot say where the system's file dialog starts, and the app's own backups are in a hidden folder (#1708) -->
+                    <div id="restore-note" data-admin style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">To restore a backup in the list below, press Restore… beside it.
+                        <span id="restore-file-note">Restore from a file… is for a backup from somewhere else, such as another computer.</span></div>
                     <div class="hidden" data-admin-note style="font-size:11px; color:var(--text-muted); margin-bottom:8px;">Backups are made, downloaded and restored by an administrator.</div>
                     <div id="backup-at-close" role="group" aria-labelledby="backup-at-close-h" style="margin-bottom:12px;">
                         <h4 id="backup-at-close-h" style="margin:0 0 6px;">Automatic backup when the company closes</h4>
@@ -1941,7 +1942,13 @@ const SettingsPage = {
                         change settings or restore a backup. Tick
                         <em>Can make backups</em> for a program that takes a backup
                         before it writes (an import tool); the token may then make,
-                        list and download this company's backups. A bookkeeper token
+                        list and download this company's backups. Tick
+                        <em>Can read tax forms</em> for a program that fills in tax
+                        forms: a token of any role may then read the 941, 940, W-2,
+                        W-3, 1099, state unemployment and local tax figures, and
+                        change nothing. A W-2 shows an employee's name, address, pay
+                        for the year and the last four of the Social Security number;
+                        a 1099 shows a vendor's tax ID. A bookkeeper token
                         can also be let <em>run payroll</em> (pay runs, tax forms,
                         benefits, deductions, and employees added and edited, never
                         deleted, with no portal logins, bank accounts or documents)
@@ -1980,6 +1987,9 @@ const SettingsPage = {
                         <div class="form-group"><label style="font-weight:normal;">
                             <input type="checkbox" id="token-new-imports" disabled style="width:auto; vertical-align:middle; margin-right:6px;">
                             Can import (bookkeeper only; the migration imports)</label></div>
+                        <div class="form-group"><label style="font-weight:normal;">
+                            <input type="checkbox" id="token-new-tax-forms" style="width:auto; vertical-align:middle; margin-right:6px;">
+                            Can read tax forms (any role; shows each employee's name, address, pay for the year and last four of the Social Security number)</label></div>
                     </div>
                     <button type="button" class="btn btn-primary" onclick="SettingsPage.createApiToken()">Create Token</button>
                 </div>
@@ -2277,7 +2287,11 @@ const SettingsPage = {
         // Restore from a file takes a SlowBooks Pro company file (#1312): a
         // company on PostgreSQL is restored with the database's own tools
         const fromFile = document.getElementById('restore-file-btn');
-        if (fromFile && st.engine === 'postgresql') fromFile.style.display = 'none';
+        if (fromFile && st.engine === 'postgresql') {
+            fromFile.style.display = 'none';
+            const note = document.getElementById('restore-file-note');
+            if (note) note.hidden = true;
+        }
         const status = $('#company-file-status');
         const actions = $('#company-file-actions');
         actions.innerHTML = '';
@@ -2621,12 +2635,15 @@ const SettingsPage = {
                 ${['payroll', 'imports'].map(k => `<td>${t.is_active && t.role === 'bookkeeper'
                     ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can ${k === 'payroll' ? 'run payroll' : 'import'}" style="width:auto;" ${t['allow_' + k] ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_${k}: this.checked})">`
                     : (t['allow_' + k] ? 'Yes' : 'No')}</td>`).join('')}
+                <td>${t.is_active
+                    ? `<input type="checkbox" aria-label="${escapeHtml(t.label)} can read tax forms" style="width:auto;" ${t.allow_tax_forms ? 'checked' : ''} onchange="SettingsPage.updateApiToken(${t.id}, {allow_tax_forms: this.checked})">`
+                    : (t.allow_tax_forms ? 'Yes' : 'No')}</td>
                 <td>${t.last_used_at ? formatDate(t.last_used_at) : '—'}</td>
                 <td class="actions">${rowAction('Revoke', `if (confirm('Revoke this token? A revoked token stays revoked.')) SettingsPage.updateApiToken(${t.id}, {is_active: false})`, { attrs: `type="button" aria-label="Revoke ${escapeHtml(t.label)}"`, off: t.is_active ? '' : 'This token is already revoked: a revoked token stays revoked' })}
                 </td>
             </tr>`).join('');
             $('#api-token-list').innerHTML = `<div class="table-container"><table>
-                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Last used</th><th scope="col" class="actions">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Label</th><th scope="col">Token</th><th scope="col">Role</th><th scope="col">Backups</th><th scope="col">Payroll</th><th scope="col">Imports</th><th scope="col">Tax forms</th><th scope="col">Last used</th><th scope="col" class="actions">Actions</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
             SettingsPage._showSection(section, true);
         } catch (e) { /* non-admin or pre-upgrade server: section stays hidden */ }
@@ -2672,6 +2689,7 @@ const SettingsPage = {
                 allow_backups: $('#token-new-backups').checked,
                 allow_payroll: $('#token-new-payroll').checked,
                 allow_imports: $('#token-new-imports').checked,
+                allow_tax_forms: $('#token-new-tax-forms').checked,
             });
             $('#api-token-secret').textContent = created.token;
             $('#api-token-reveal').style.display = '';
@@ -2679,6 +2697,7 @@ const SettingsPage = {
             $('#token-new-backups').checked = false;
             $('#token-new-payroll').checked = false;
             $('#token-new-imports').checked = false;
+            $('#token-new-tax-forms').checked = false;
             toast('Token created — press Copy below, it will not be shown again');
             SettingsPage.loadApiTokens();
         } catch (err) { toast(err.message, 'error'); }
@@ -3321,6 +3340,15 @@ const SettingsPage = {
         }
     },
 
+    // The company types, here and on + New Company (companies.js, #1705).
+    // app/services/company_type.py holds the same list for the server, and
+    // the desktop's company picker draws it too.
+    companyTypeOptions(current) {
+        return `<option value="business" ${(current !== 'nonprofit' && current !== 'construction') ? 'selected' : ''}>Business</option>
+                                <option value="nonprofit" ${current === 'nonprofit' ? 'selected' : ''}>Nonprofit</option>
+                                <option value="construction" ${current === 'construction' ? 'selected' : ''}>Construction</option>`;
+    },
+
     // Legal entity type (#488) — a plain form field saved with Save Settings,
     // not its own switch like company type. The <select> for it and the LLC
     // "Taxed as" picker, the "Not set" default first.
@@ -3332,6 +3360,7 @@ const SettingsPage = {
         ['llc', 'LLC'],
         ['c_corp', 'C corporation'],
         ['s_corp', 'S corporation'],
+        ['nonprofit_corp', 'Nonprofit corporation'],
     ],
 
     _LLC_ELECTIONS: [
@@ -4237,8 +4266,9 @@ const SettingsPage = {
         } catch (err) { toast(err.message, 'error'); }
     },
 
-    // A backup when the company closes (#1538): off until an administrator
-    // turns it on; the last so many are kept, and a backup made by hand is
+    // A backup when the company closes (#1538): on in a company made
+    // since 2.33.3 (#1708), off in an older one until an administrator turns
+    // it on; the last so many are kept, and a backup made by hand is
     // never removed by it. Saved by its own button (PUT /api/backups/at-close),
     // not by Save Settings: its fields carry no name, so the form leaves them out.
     _atClose: null,

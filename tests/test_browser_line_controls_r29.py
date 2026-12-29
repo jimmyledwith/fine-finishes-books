@@ -797,7 +797,9 @@ def test_a_split_button_sits_in_its_own_cell_and_takes_a_click(browser, company)
             if name not in ("bill", "journal entry"):
                 continue
             where = f"{name} at {width}px"
-            page, handled = _open_at(browser, company, route, width=width, height=900)
+            # a bill's Job column is 224px more (BillsPage.jobCellHtml)
+            window = width + 224 if name == "bill" else width
+            page, handled = _open_at(browser, company, route, width=window, height=900)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             try:

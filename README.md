@@ -6,7 +6,9 @@ company's own bookkeeping. It is not the original and is not supported by its au
 [license](LICENSE) applies. No company books or customer details belong in this repository.
 
 What is different here: jobs under jobs and items under items, five levels deep, shown indented and totaled in the
-reports; its own name, folder and installer (`fine_finishes/brand.py`); no update check.
+reports; a Type filter and wider search on the Items list; a Job on each line of a bill; the bank register with its
+title, buttons and balances in a side panel and its filter bar pinned under the list; its own name, folder and
+installer (`fine_finishes/brand.py`); no update check.
 
 The original's README follows.
 
@@ -318,6 +320,7 @@ Production checklist: **[docs/release-checklist.md](docs/release-checklist.md)**
 | [docs/setup-mercury.md](docs/setup-mercury.md) | Mercury read-only bank feed and signed balance webhooks |
 | [Stripe](docs/setup-stripe.md) · [PayPal](docs/setup-paypal.md) · [Square](docs/setup-square.md) | Payment integrations |
 | [docs/migrate-from-myob.md](docs/migrate-from-myob.md) | MYOB migration walkthrough |
+| [docs/community-tools.md](docs/community-tools.md) | Tools written and published by people who use SlowBooks Pro: the list, and how to get one listed |
 | [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) | Policy, contributing, history |
 
 ---
@@ -334,7 +337,8 @@ The Windows and Apple Silicon desktop builds freeze the same codebase
 with PyInstaller + pywebview. Both sign in CI on every release tag:
 Windows via Azure Trusted Signing, macOS with the project's Apple
 Developer ID — signed, notarized, and stapled on the runner (signing
-credentials live only in repo secrets, never in the repo).
+credentials live only in the `release` environment's secrets, never in
+the repo).
 
 Full layout in [docs/development.md](docs/development.md).
 

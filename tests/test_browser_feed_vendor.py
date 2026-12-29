@@ -71,7 +71,7 @@ def _page(browser, lines, vendor_for, chart=CHART):
     page.route("**/api/accounts*", lambda r: r.fulfill(json=chart))
     page.route("**/api/vendors*", lambda r: r.fulfill(json=[]))
     page.goto(page.url.split("#")[0] + "#/banking/1")
-    page.wait_for_selector("text=To review")
+    page.wait_for_selector("#reg-review")
     return page, calls
 
 

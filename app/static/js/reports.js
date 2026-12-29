@@ -1505,6 +1505,52 @@ const ReportsPage = {
         row.style.display = select.value === "custom" ? "flex" : "none";
     },
 
+    // A report's window fills the app window when asked (#1785). A report
+    // opens in a dialog 700px wide at most, which on a laptop is a small
+    // window in the middle of the screen to read a Cash Flow statement
+    // through. Fill window makes it as large as the window allows, and
+    // Smaller window puts it back. Kept on this computer, like Text size
+    // (text_size.js), so the next report opens the same way; the choice is
+    // about this screen, not the sign-in or the company. Screen only:
+    // nothing printed or saved as a PDF changes.
+    _FILL_KEY: 'slowbooks.reports.fill',
+    _FILL_HELP: 'Make this report as large as the window allows, or put it back. Kept on this computer.',
+    _fills() {
+        try { return !!window.localStorage && window.localStorage.getItem(ReportsPage._FILL_KEY) === '1'; }
+        catch (e) { return false; }
+    },
+    _fillLabel(fills) { return fills ? 'Smaller window' : 'Fill window'; },
+    // The button, for a report's row of buttons: the shared shell's, and
+    // the few reports that draw their own dialog (the 1099 Summary, Past
+    // customers, Reconciliation Reports, Fixed Asset Reconciliation,
+    // Year-End Giving Statements). Each passes { fill: _fills() } to
+    // openModal beside it.
+    _fillButton(fills) {
+        return `<button type="button" class="btn btn-secondary" id="report-fill-btn" onclick="ReportsPage.toggleFill()"
+                    title="${ReportsPage._FILL_HELP}">${ReportsPage._fillLabel(fills)}</button>`;
+    },
+    toggleFill() {
+        const fills = !ReportsPage._fills();
+        try {
+            if (fills) window.localStorage.setItem(ReportsPage._FILL_KEY, '1');
+            else window.localStorage.removeItem(ReportsPage._FILL_KEY);
+        } catch (e) {
+            // storage refused (private mode): the size lasts this report only
+        }
+        const modal = document.getElementById('modal');
+        const overlay = document.getElementById('modal-overlay');
+        if (modal) modal.classList.toggle('modal--fill', fills);
+        if (overlay) overlay.classList.toggle('modal-overlay--fill', fills);
+        const btn = document.getElementById('report-fill-btn');
+        if (btn) btn.textContent = ReportsPage._fillLabel(fills);
+        // the dialog's size changed as a window's does: the sidebar is
+        // raised only beside a dialog clear of it, and a wide report's
+        // grid and sticky scrollbar are sized to the room
+        if (window.App && typeof window.App.syncBack === 'function') window.App.syncBack();
+        ReportsPage._gridFit();
+        ReportsPage._resizeSticky();
+    },
+
     // A wide report's sticky scrollbar (stickyScrollbars, utils.js) is
     // sized to the table; the window's size changes it, so it is redone
     // (wired when the app starts, App.init, like _gridFit).
@@ -1585,6 +1631,8 @@ const ReportsPage = {
                 ${opts.toolbar || ''}
             </div>`;
 
+        // as large as the window allows, when this computer asked (#1785)
+        const fills = ReportsPage._fills();
         openModal(title, `
             ${toolbarRow}
             ${showDates ? ReportsPage.customRangeHtml(defaultCustomStart, defaultCustomEnd) : ''}
@@ -1594,11 +1642,12 @@ const ReportsPage = {
             <div class="form-actions">
                 <span id="report-refreshed" role="status" aria-live="polite" style="margin-right:auto; align-self:center; font-size:11px; color:var(--text-muted);"></span>
                 ${opts.actions || ''}
+                ${ReportsPage._fillButton(fills)}
                 <button type="button" class="btn btn-secondary" id="report-refresh-btn" onclick="ReportsPage.refresh()"
                     title="Run the report again on the books as they are now">Refresh</button>
                 ${saveBtn}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-            </div>`, { wide: !!opts.wide });
+            </div>`, { wide: !!opts.wide, fill: fills });
 
         const select = showDates ? $("#report-period-select") : null;
         const startInput = showDates ? $("#report-custom-start") : null;
@@ -2607,7 +2656,8 @@ const ReportsPage = {
                     <input type="checkbox" ${f.include_do_not_contact ? 'checked' : ''} onchange="ReportsPage.setPastParam('include_do_not_contact', this.checked ? '1' : '')"> Include do-not-contact in export</label></div>
             </div>
             <div id="pc-content"><div style="font-size:11px; color:var(--gray-500);">Loading…</div></div>
-            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true });
+            <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true, fill: ReportsPage._fills() });
         await ReportsPage.loadPastCustomers();
     },
 
@@ -3345,7 +3395,8 @@ const ReportsPage = {
                     <button type="button" class="btn btn-primary" onclick="ReportsPage.load1099()">Generate</button></div>
             </div>
             <div id="report-1099-content" ${vendorId ? `data-vendor-id="${vendorId}"` : ''}><div style="font-size:11px; color:var(--gray-500);">Select year and click Generate</div></div>
-            <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
+            <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+                <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { fill: ReportsPage._fills() });
         if (year) await ReportsPage.load1099(true);
     },
 
@@ -4169,7 +4220,9 @@ ReportsPage.fixedAssetReconciliation = async function () {
                 <td class="amount">${formatCurrency(data.total_book_value)}</td>
             </tr></tfoot>
         </table></div>
-        ${glHtml}`, { wide: true });
+        ${glHtml}
+        <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { wide: true, fill: ReportsPage._fills() });
 };
 
 // Reconciliation Reports (#395): every completed bank reconciliation, by
@@ -4198,7 +4251,8 @@ ReportsPage.reconciliationReports = async function () {
         </tr>`).join('')}</tbody></table></div>`
         : '<p>No completed reconciliations yet. Finish one from Bank Accounts → the account → Reconcile and it is listed here.</p>';
     openModal('Reconciliation Reports', `${body}
-        <div class="form-actions"><button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`);
+        <div class="form-actions">${ReportsPage._fillButton(ReportsPage._fills())}
+            <button type="button" class="btn btn-secondary" onclick="closeModal()">Close</button></div>`, { fill: ReportsPage._fills() });
 };
 
 // Financial statements pack — one PDF with P&L, Balance Sheet, Trial Balance,
@@ -4219,6 +4273,7 @@ ReportsPage.financialStatementsPdf = async function (prefill) {
         return `<div style="text-align:right; margin-bottom:6px;">
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('print')">Print</button>
                 <button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('pdf')">Save PDF</button>
+                ${ReportsPage._canSaveAs() ? `<button type="button" class="btn btn-sm btn-secondary" onclick="ReportsPage.packOpen('save-as')">Save As&hellip;</button>` : ''}
             </div>
             <div style="font-size:12px;" id="pack-opened">Pick the dates above and the pages below,
             then press Save PDF or Print. The pack is for ${escapeHtml(range.start)} — ${escapeHtml(range.end)},
@@ -4287,6 +4342,7 @@ ReportsPage.packQuery = function () {
 ReportsPage.packOpen = function (how) {
     const qs = ReportsPage.packQuery();
     if (how === 'print') window.open(`/api/reports/financial-statements/print?${qs}`, '_blank');
+    else if (how === 'save-as') window.SlowbooksDesktop.saveAs(`/api/reports/financial-statements/pdf?${qs}`);
     else window.open(`/api/reports/financial-statements/pdf?${qs}`, '_blank');
 };
 
@@ -5150,10 +5206,11 @@ ReportsPage.givingStatements = function (prefill) {
         </div>
         <div id="gs-result" style="font-size:12px;margin:8px 0;"></div>
         <div class="form-actions">
+            ${ReportsPage._fillButton(ReportsPage._fills())}
             <button class="btn btn-secondary" onclick="window.open('/api/donors/giving-statements/pdf?year=' + $('#gs-year').value, '_blank')">Download all (PDF)</button>
             <button class="btn btn-primary" onclick="ReportsPage.emailGivingStatements()">Email all</button>
             <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-        </div>`);
+        </div>`, { fill: ReportsPage._fills() });
 };
 
 ReportsPage.emailGivingStatements = async function () {
@@ -5294,7 +5351,23 @@ ReportsPage._exportButtons = function (path, qs, kinds = ['pdf', 'csv']) {
     return `<div style="text-align:right; margin-bottom:6px; margin-left:auto;">
         ${pdf}
         ${csv}
+        ${ReportsPage._saveAsButtons(path, qs, kinds)}
     </div>`;
+};
+
+// Save As (#1693): this one file, where the person picks. Only the desktop
+// app has a Save dialog to show; a browser asks on its own terms. With both
+// kinds the button opens a menu of them, the one a list row's More opens.
+ReportsPage._canSaveAs = function () {
+    const desktop = typeof window === 'undefined' ? null : window.SlowbooksDesktop;
+    return !!(desktop && desktop.saveAs && desktop.inShell());
+};
+
+ReportsPage._saveAsButtons = function (path, qs, kinds) {
+    if (!ReportsPage._canSaveAs()) return '';
+    const save = kind => `window.SlowbooksDesktop.saveAs('/api/reports/${path}/${kind}?${qs}')`;
+    if (kinds.length === 1) return `<button type="button" class="btn btn-sm btn-secondary" onclick="${save(kinds[0])}">Save As&hellip;</button>`;
+    return rowMore(kinds.map(kind => rowMenuItem(kind.toUpperCase(), save(kind))), 'Save As');
 };
 
 // Prior-year comparison on the Profit & Loss and the Balance Sheet: the

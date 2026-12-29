@@ -183,8 +183,9 @@ def pages() -> None:
         ),
         ('id="support-btn"', 'id="support-btn" style="display:none"'),
         (
-            '<div class="splash-legal">\n                Need a hand?',
-            '<div class="splash-legal" style="display:none">\n                Need a hand?',
+            '<div class="splash-legal">\n                    Need a hand?',
+            '<div class="splash-legal" style="display:none">\n'
+            "                    Need a hand?",
         ),
     )
 

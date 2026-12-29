@@ -213,7 +213,8 @@ def test_the_owner_sees_description_quantity_and_amount(client, seed_customer):
     line = {**FENCE, "unit": "LF", "cost_code_id": code.json()["id"]}
     html = _preview(client, _estimate(client, seed_customer.id, [line])["id"])
     assert '<table class="line-items priced-lines">' in html
-    assert "300.00 LF" in html and "$6,000.00" in html
+    # a whole quantity prints without decimals
+    assert "300 LF" in html and "$6,000.00" in html
     for hidden in ("32 31 00", "$20.00", "16.0000", "Markup", "Profit", "Tax ("):
         assert hidden not in html, hidden
     # a commercial bid's print preview is main's, byte for byte round the rule

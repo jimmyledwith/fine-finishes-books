@@ -15,9 +15,10 @@ Account", the transfer form and the **Bank Accounts** page (its heading and
 the sidebar link both read Bank Accounts; the link sits in the sidebar's
 Banking section). `GET /api/accounts?bank=1`.
 
-A **bank feed** (Bank Accounts → + New Bank Account) is the account's statement
-identity: bank name, last four, and where SimpleFIN or a file import lands.
-It links to exactly one ledger account. An **opening balance** entered there
+An account's **bank details** (Bank Accounts → + New Bank Account) are the name
+on its statement, its bank and the last four digits, and they are where
+SimpleFIN or a file import lands. They belong to exactly one ledger account.
+The first **Import file** on an account with none asks for them, once. An **opening balance** entered there
 (the form calls it **Statement balance**, as of the **As of** date) posts
 against 3900 Opening Balance Equity (created on demand): for a bank,
 the cash in it; for a card, the amount owed. When the ledger already
@@ -28,8 +29,16 @@ hold (`GET /api/banking/ledger-balance?account_id=&as_of=`); the API
 answers 409 `ledger_has_balance` until the request carries
 `post_difference: true`.
 
+The form's **Ledger account** list starts with the bank and credit-card
+accounts already in your chart that have no bank details yet. Choosing one
+adds the details to that account; **+ Create a new chart account…** makes a
+new one. The line under the list says which will happen, and the message after
+saving names the account.
+
 **The overview** (since 2.33.0). The Bank Accounts page lists every bank and
-credit-card account in a row of its own: the account, its **Balance** (the
+credit-card account in a row of its own: the account with its bank details
+(the name typed for its statement, the bank and the last four digits), its
+**Balance** (the
 ledger's; a card's is the amount owed), when it was **Last reconciled** (the
 statement date of its last finished reconciliation, or Never) and how many
 statement lines wait **To review** (0 when none do). A row is a link to the
@@ -262,11 +271,12 @@ or just the payee, and gets the same. Editing the payee to another vendor's
 name moves the link, and to a name no vendor has drops it; a transfer has no
 vendor. A linked entry counts toward that vendor's 1099-NEC, and the 1099
 Summary, beside its bill payments (QuickBooks counts a register check the
-same way), subject to the same vendor rules — a 1099 vendor of NEC type, the
+same way; a bill paid from a credit card account is left out of both, #1756), subject to the same vendor rules — a 1099 vendor of NEC type, the
 IRS reporting threshold ($600 for payments through 2025, $2,000 for
 payments from 2026 on), voided entries left out, and only an entry paid from a bank
 account (not a credit card) counts, by its expense and cost-of-goods lines; a refund linked to the vendor nets
-off. A bank-feed line linked to a vendor counts the same. A transfer, and
+off. A bank-feed line linked to a vendor counts the same, and so does an expense
+entered for one (Enter Expense, #1814). A transfer, and
 text with no vendor, do not. A payee typed there, or in + Entry, that is not already a customer's
 or a vendor's name is offered as one — a customer for money in (a deposit),
 a vendor for money out, matching the categorized import — with Add / Not

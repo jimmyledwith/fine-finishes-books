@@ -91,6 +91,13 @@ def test_a_new_job_opens_on_overview_after_another_jobs_pay_apps(
         form.locator("input[name=name]").fill("Cedar Hill Porch")
         form.locator("input[name=contract_amount]").fill("36000")
         form.locator("button[type=submit]").click()
+        # saving stays on the list; the new job is opened from there
+        page.locator("#page-content", has_text="Cedar Hill Porch").wait_for()
+        page.locator("#modal-overlay").wait_for(state="hidden")
+        made = next(
+            j for j in client.get("/api/jobs").json() if j["name"] == "Cedar Hill Porch"
+        )
+        _open(page, made["id"])
         page.locator("h2", has_text="Cedar Hill Porch").wait_for()
         assert _active(page) == "overview"
         assert page.locator("#pa-log").count() == 0

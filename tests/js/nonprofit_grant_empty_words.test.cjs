@@ -30,6 +30,7 @@ function context(mode, api = {}) {
         history: { replaceState() {} },
         App: { settings: {} },
         API: { get: async (url) => (url in api ? api[url] : []) },
+        JobPicker: { nest: () => '' },
         escapeHtml: (s) => String(s ?? ''),
         formatCurrency: (v) => '$' + Number(v || 0).toFixed(2),
         formatDate: (v) => v,

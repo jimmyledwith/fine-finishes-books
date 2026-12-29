@@ -136,7 +136,9 @@ def test_newest_first_opens_on_the_entry_row_and_ends_on_the_balance_brought_for
         _choose(page, "#reg-sort", "newest")
         page.goto(page.url.split("#")[0] + "#/banking/1?start_date=2026-09-05")
         page.wait_for_selector("#reg-opening")
-        # opened at its newest: the entry row and the newest entry in view,
+        # drawn again in place; the button is on the pinned filter bar
+        page.click("#reg-jump-newest")
+        # at its newest: the entry row and the newest entry in view,
         # not the foot of the page
         page.wait_for_function(ELEMENT_IN_VIEW, arg="#reg-quick-entry")
         assert page.evaluate(IN_VIEW, 159)
