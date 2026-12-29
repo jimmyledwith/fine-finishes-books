@@ -23,7 +23,7 @@ const HomePage = {
     // do: opens the form. see: the list's page. write: only enters things.
     MONEY_IN: [
         { id: 'estimate', name: 'Estimate', note: 'Price a job', do: 'EstimatesPage.showForm()', see: '#/estimates' },
-        { id: 'invoice', name: 'Invoice', note: 'Bill the customer', do: 'InvoicesPage.showForm()', see: '#/invoices' },
+        { id: 'invoice', get name() { return T('Invoice'); }, note: 'Bill the customer', do: 'InvoicesPage.showForm()', see: '#/invoices' },
         { id: 'payment', name: 'Receive Payment', note: 'A check or card came in', do: 'PaymentsPage.showForm()', see: '#/payments' },
         { id: 'deposit', name: 'Make Deposit', note: 'Take it to the bank', go: '#/deposits' },
     ],
@@ -36,8 +36,8 @@ const HomePage = {
         { id: 'charge', name: 'Card Charge', note: 'Put on a credit card', do: 'CCChargesPage.showForm()', see: '#/cc-charges' },
     ],
     LOOK_UP: [
-        { id: 'jobs', name: 'Jobs', go: '#/jobs', add: 'JobsPage.showForm()', what: 'job' },
-        { id: 'customers', name: 'Customers', go: '#/customers', add: 'CustomersPage.showForm()', what: 'customer' },
+        { id: 'jobs', get name() { return T('Jobs'); }, go: '#/jobs', add: 'JobsPage.showForm()', what: 'job' },
+        { id: 'customers', get name() { return T('Customers'); }, go: '#/customers', add: 'CustomersPage.showForm()', what: 'customer' },
         { id: 'vendors', name: 'Vendors & Subs', go: '#/vendors', add: 'VendorsPage.showForm()', what: 'vendor' },
         { id: 'items', name: 'Items', go: '#/items', add: 'ItemsPage.showForm()', what: 'item' },
         { id: 'banking', name: 'Bank Accounts', go: '#/banking' },
