@@ -949,6 +949,8 @@ def test_the_first_press_on_a_line_button_lands_while_its_long_description_shows
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     try:
+        # the invoice form fills the window: a short one, so that it scrolls
+        page.set_viewport_size({"width": 1280, "height": 600})
         while page.evaluate(ROW_COUNT, sel) < 2:
             _add_line(page, sel)
         page.evaluate(MARK, sel)

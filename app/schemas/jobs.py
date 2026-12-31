@@ -138,6 +138,11 @@ class JobResponse(BaseModel):
     contract_amount: Optional[Decimal] = None
     notes: Optional[str] = None
     is_active: bool
+    # How the job is billed: its own contract type and fee, or those of the
+    # nearest job above it that has one (null when none does)
+    bills_as: Optional[str] = None
+    bills_fee_pct: Optional[Decimal] = None
+    bills_fee_amount: Optional[Decimal] = None
     is_taxable: bool = True
     exempt_certificate_number: Optional[str] = None
     exempt_certificate_state: Optional[str] = None

@@ -2072,6 +2072,24 @@ a:hover { text-decoration: underline; }
     max-width: none;
     max-height: calc(100% - 6px);
 }
+/* The invoice form is a screen of its own: the window's full height too,
+   its buttons at the foot, its fields four across where there is room, and
+   the lines' Item and Description taking the width gained. */
+.modal.modal--fill:has(#invoice-form) { display: flex; flex-direction: column; height: calc(100% - 6px); }
+.modal.modal--fill:has(#invoice-form) > .modal-header { flex: none; }
+.modal.modal--fill:has(#invoice-form) > #modal-body { flex: 1 0 auto; display: flex; flex-direction: column; }
+#invoice-form { flex: 1 0 auto; display: flex; flex-direction: column; }
+#invoice-form > * { flex: none; }
+#invoice-form > .form-actions { margin-top: auto; }
+#invoice-form #tm-table .tm-date { width: 130px; }
+#invoice-form #tm-table .tm-num { width: 90px; }
+@media screen and (min-width: 1100px) {
+    #invoice-form .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    #inv-lines td:first-child { width: 18%; }
+    #inv-lines td:nth-child(2) { width: 38%; }
+    #inv-job-costs th:has(#jc-all) { width: 50px; }
+    #inv-lines .line-qty, #inv-lines .line-rate { min-width: 80px; }
+}
 /* The register entry's split lines (NEW-204, 2.31.6 gate): six columns
    share the dialog's width, the controls filling their cells, so the table
    never scrolls sideways while the dialog is wide. */

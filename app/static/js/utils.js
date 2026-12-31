@@ -3774,7 +3774,7 @@ async function jobFormGroupHtml(selectedId, customerSelectId) {
     try { jobs = await API.get('/jobs'); } catch (e) { return ''; }
     if (!jobs.length) return '';
     const opts = jobs.map(j =>
-        `<option value="${j.id}" data-customer="${j.customer_id}" data-taxable="${j.is_taxable === false ? '0' : '1'}"${JobPicker.nest(j)} ${selectedId === j.id ? 'selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`
+        `<option value="${j.id}" data-customer="${j.customer_id}" data-taxable="${j.is_taxable === false ? '0' : '1'}"${JobPicker.terms(j)}${JobPicker.nest(j)} ${selectedId === j.id ? 'selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`
     ).join('');
     const bind = customerSelectId ? `data-customer-select="${customerSelectId}"` : '';
     return `<div class="form-group"><label>${T('Job')}</label>
@@ -3797,6 +3797,12 @@ const Outline = {
 };
 
 const JobPicker = {
+    // How the job is billed (its own contract type and fee, or the job's
+    // above it), for a form that offers more on a cost-plus job.
+    terms(j) {
+        if (!j.bills_as) return '';
+        return ` data-bills-as="${escapeHtml(j.bills_as)}" data-fee-pct="${escapeHtml(String(j.bills_fee_pct ?? ''))}" data-fee-amount="${escapeHtml(String(j.bills_fee_amount ?? ''))}"`;
+    },
     // What a job's <option> tells the type-ahead list (combobox.js) so it
     // can show jobs indented under the job they are under, by their own
     // names: the depth, the name alone, the path, and the customer.

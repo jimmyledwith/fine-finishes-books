@@ -92,6 +92,11 @@ def _to_response(job: Job) -> JobResponse:
     data.full_name = job.full_name
     data.path_name = job.path_name
     data.depth = job.depth
+    terms = job.billing_terms
+    if terms is not None:
+        data.bills_as = terms.contract_type
+        data.bills_fee_pct = terms.fee_pct
+        data.bills_fee_amount = terms.fee_amount
     return data
 
 
