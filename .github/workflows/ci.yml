@@ -872,7 +872,9 @@ jobs:
           # browser test file, the same.
           # +1: tests/test_browser_fine_finishes_home.py (Fine Finishes Books' front page)
           # skips as one module without playwright, as the others here do.
-          MAX_SKIPS: "610"
+          # 611: test_browser_invoice_time_material.py is a browser test file, the
+          # same.
+          MAX_SKIPS: "611"
         run: |
           total=0
           for f in shards/*/skips.txt; do
