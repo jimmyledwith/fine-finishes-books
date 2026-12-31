@@ -2075,6 +2075,20 @@ a:hover { text-decoration: underline; }
 /* The invoice form is a screen of its own: the window's full height too,
    its buttons at the foot, its fields four across where there is room, and
    the lines' Item and Description taking the width gained. */
+/* Write Check: the fields where they are on a check */
+.check-face { max-width: 860px; margin: 8px 0; padding: 14px 18px; border: 1px solid var(--gray-300); border-radius: 6px; background: var(--primary-light); }
+.check-face-top { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.check-face-top input:not([type="checkbox"]) { width: 140px; }
+.check-face-later { margin-right: auto; }
+.check-face-row { display: flex; align-items: flex-end; gap: 16px; margin-top: 14px; }
+.check-face-payee { flex: 1 1 0%; min-width: 0; }
+.check-face-payee > .cbx, .check-face-payee > select { width: 100%; }
+.check-face-payee > label { display: block; font-size: 11px; }
+.check-face-amount { flex: none; font-weight: bold; }
+.check-face-amount input { width: 140px; font-weight: bold; }
+.check-face-words { display: flex; justify-content: space-between; min-height: 1.6em; margin-top: 12px; border-bottom: 1px solid var(--gray-400); }
+.check-face-address { min-height: 4.8em; margin: 8px 0 0 48px; line-height: 1.3; }
+.check-face-memo input { width: min(420px, 80%); }
 /* the address box of an invoice or an estimate: street, line 2, then city,
    state and ZIP on one row */
 .bill-to input { display: block; width: 100%; margin-bottom: 4px; }

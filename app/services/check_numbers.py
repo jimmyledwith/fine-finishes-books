@@ -236,6 +236,42 @@ def unprinted_payments(db: Session, account_id: int) -> list[BillPayment]:
     return [bp for bp in rows if _paying_account_id(db, bp) == account_id]
 
 
+# What a written check (an expense paid from a bank account) carries in place
+# of a number until it is printed. The number it prints with takes its place.
+TO_PRINT = "To print"
+
+
+def is_to_print(reference) -> bool:
+    return (reference or "").strip().lower() == TO_PRINT.lower()
+
+
+def unprinted_written_checks(
+    db: Session, account_id: int
+) -> list[tuple[Transaction, Decimal]]:
+    """The checks written on `account_id` without a bill that wait to be
+    printed, each with its amount. As with Pay Bills' checks, a void one is
+    left off, and so is one dated on or before the closing date."""
+    from app.services.bank_register import voided_transaction_ids
+    from app.services.closing_date import get_closing_date
+
+    q = (
+        db.query(Transaction, TransactionLine.credit)
+        .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+        .filter(
+            Transaction.source_type == "expense",
+            TransactionLine.account_id == account_id,
+            TransactionLine.credit > 0,
+            func.lower(func.trim(Transaction.reference)) == TO_PRINT.lower(),
+        )
+    )
+    closing = get_closing_date(db)
+    if closing is not None:
+        q = q.filter(Transaction.date > closing)
+    rows = q.order_by(Transaction.date, Transaction.id).all()
+    voided = voided_transaction_ids(db, [t.id for t, _ in rows])
+    return [(t, amount) for t, amount in rows if t.id not in voided]
+
+
 def next_check_number(db: Session, account_id: int) -> str:
     """One past the highest numeric check number on `account_id` (registers,
     expenses and bill payments alike); "1001" for an account with none.

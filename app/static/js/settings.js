@@ -1770,6 +1770,7 @@ const SettingsPage = {
 
                 <div class="settings-section" data-group="payroll" role="group" aria-labelledby="settings-h-check-printing">
                     <div class="settings-h-row"><h3 id="settings-h-check-printing">Check Printing</h3>${hintList('Check Printing', [
+                        { name: 'Use QuickBooks voucher checks', id: 'settings-check-voucher-help', text: 'Sets the choices below for the voucher checks QuickBooks prints on: check on top with two stubs, with the lines, the dollar sign and the number already on the paper. Save, then print a test check on plain paper.' },
                         { name: 'Check Stock', id: 'settings-check-stock-help', text: 'Pre-printed stock already carries the "Pay to the order of", memo and signature lines. Choose it to print only the values — payee, amount, amount in words, date and memo — in their places, with no labels, lines or borders. The two stubs are unchanged either way.' },
                         { name: 'Check Position', id: 'settings-check-position-help', text: 'Where the check sits on the sheet. Check at the bottom prints two stubs and then the check. Check on top prints the check first and two vouchers below it, the layout of standard top-check voucher stock, so that stock can be used. The stock and the nudges apply to the check either way.' },
                         { name: 'Check memo', id: 'settings-check-memo-help', text: 'What Pay Bills puts on the memo line of the check: the number the bill was entered under (the vendor\'s own numbering), the bill\'s whole memo, or nothing. A check paying several bills lists their numbers (196132, 196140). A bill numbered by SlowBooks Pro because its number was left blank has no reference, so its memo is used instead. The memo can still be changed on the payment before the check prints, and a memo typed there is kept.' },
@@ -1787,6 +1788,8 @@ const SettingsPage = {
                         { name: 'Print a test slip', id: 'settings-deposit-slip-test-help', text: 'Prints a sample deposit (two checks and some cash, made-up figures) laid out for pre-printed slips, using the layout and nudges as set here, saved or not. Print it on plain paper and hold it against a slip, or print it on a spare slip.' },
                     ])}</div>
                     <div class="form-grid">
+                        <div class="form-group full-width">
+                            <button type="button" class="btn btn-sm btn-secondary" id="settings-check-voucher" data-write aria-describedby="settings-check-voucher-help" onclick="SettingsPage.useVoucherChecks()">Use QuickBooks voucher checks</button></div>
                         <div class="form-group full-width"><label>Check Stock</label>
                             <select name="check_stock" aria-describedby="settings-check-stock-help">
                                 <option value="plain" ${s.check_stock !== 'preprinted' ? 'selected' : ''}>Plain / voucher stock</option>
@@ -5124,6 +5127,24 @@ const SettingsPage = {
     // Opens a sample check PDF in a new tab (#440) with the stock, check
     // position (#727), nudge, field layout (#749), dollar sign (#799) and asterisks (#1239) as they stand in the form — saved or not — so a nudge can be tried
     // before it is saved.
+    // The pre-printed voucher checks sold for QuickBooks: the choices for them
+    // put in the form, to be saved as any change is
+    useVoucherChecks() {
+        const set = (name, value) => {
+            const el = document.querySelector(`#settings-form [name="${name}"], [name="${name}"]`);
+            if (!el) return;
+            if (el.type === 'checkbox') el.checked = value; else el.value = value;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        set('check_stock', 'preprinted');
+        set('check_position', 'top');
+        set('check_amount_no_dollar_sign', true);
+        set('check_amount_asterisk_fill', true);
+        set('check_blank_stock', false);
+        toast('Set for QuickBooks voucher checks. Save, then print a test check on plain paper.');
+    },
+
     testPrintCheck() {
         const form = document.getElementById('settings-form');
         const params = new URLSearchParams();

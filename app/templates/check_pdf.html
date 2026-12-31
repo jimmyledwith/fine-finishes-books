@@ -142,6 +142,10 @@
     .voucher-table { width: 100%; border-collapse: collapse; }
     .voucher-table td { padding: 2px 6px; }
     .voucher-table td.r { text-align: right; }
+    .voucher-bills { font-size: 8pt; }
+    .voucher-bills th { text-align: left; font-weight: normal; padding: 0 6px; }
+    .voucher-bills td { padding: 1px 6px; }
+    .voucher-bills th.r { text-align: right; }
     .voucher-foot { position: absolute; bottom: 0.45in; left: 0.25in; right: 0.25in; display: flex; justify-content: space-between; font-weight: bold; }
 </style>
 {%- endif %}
@@ -252,6 +256,20 @@
                 <span class="voucher-payee">{{ check.payee }}</span>
                 <span>{{ check.date | fdate }}</span>
             </div>
+{%- if check.details and check.details[0].bill %}
+            <table class="voucher-table voucher-bills">
+                <thead><tr><th>Date</th><th>Type</th><th>Reference</th><th class="r">Original Amt.</th><th class="r">Balance Due</th><th class="r">Discount</th><th class="r">Payment</th></tr></thead>
+                <tbody>
+                {% for d in check.details %}
+                {% if d.bill %}
+                <tr><td>{{ d.bill.date | fdate }}</td><td>Bill</td><td>{{ d.bill.number }}</td><td class="r">{{ d.bill.original | currency }}</td><td class="r">{{ d.bill.balance | currency }}</td><td class="r">{% if d.bill.discount %}{{ d.bill.discount | currency }}{% endif %}</td><td class="r">{{ d.amount | currency }}</td></tr>
+                {% else %}
+                <tr><td colspan="6">{{ d.description | desc }}</td><td class="r">{{ d.amount | currency }}</td></tr>
+                {% endif %}
+                {% endfor %}
+                </tbody>
+            </table>
+{%- else %}
             <table class="voucher-table">
                 <tbody>
                 {% for d in check.details %}
@@ -262,6 +280,7 @@
                 {% endif %}
                 </tbody>
             </table>
+{%- endif %}
             <div class="voucher-foot">
                 <span>{{ check.bank_account or '' }}</span>
                 <span>{{ check.amount | currency }}</span>
