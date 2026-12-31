@@ -586,7 +586,9 @@ const ExpensesPage = {
             PendingFiles.saved();
             await ScanHelper.attachAfterSave('expense', result.id);
             if ((typeof Replace !== 'undefined' && Replace.replacing(form))) toastPosted(`Expense voided and replaced by expense #${result.id}`);
-            else toastPosted(!onCheck ? 'Expense recorded' : later ? 'Check saved. Print Checks has it waiting.' : `Check ${result.reference} recorded`);
+            else if (later) toastPosted('Check saved. Print Checks has it waiting.');
+            else if (onCheck) toastPosted(`Check ${result.reference} recorded`);
+            else toastPosted('Expense recorded');
             if (print) window.open(`/api/checks/print?transaction_id=${result.id}`, '_blank');
             closeModal();
             App.navigate('#/expenses');

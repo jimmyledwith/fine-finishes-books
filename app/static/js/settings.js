@@ -1789,7 +1789,7 @@ const SettingsPage = {
                     ])}</div>
                     <div class="form-grid">
                         <div class="form-group full-width">
-                            <button type="button" class="btn btn-sm btn-secondary" id="settings-check-voucher" data-write aria-describedby="settings-check-voucher-help" onclick="SettingsPage.useVoucherChecks()">Use QuickBooks voucher checks</button></div>
+                            <button type="button" class="btn btn-sm btn-secondary" id="settings-check-voucher" data-admin data-write aria-describedby="settings-check-voucher-help" onclick="SettingsPage.useVoucherChecks()">Use QuickBooks voucher checks</button></div>
                         <div class="form-group full-width"><label>Check Stock</label>
                             <select name="check_stock" aria-describedby="settings-check-stock-help">
                                 <option value="plain" ${s.check_stock !== 'preprinted' ? 'selected' : ''}>Plain / voucher stock</option>

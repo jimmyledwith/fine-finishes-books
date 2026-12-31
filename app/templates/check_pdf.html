@@ -142,7 +142,16 @@
     .voucher-table { width: 100%; border-collapse: collapse; }
     .voucher-table td { padding: 2px 6px; }
     .voucher-table td.r { text-align: right; }
-    .voucher-bills { font-size: 8pt; }
+    /* set widths: a long bill number wraps in its own column, and the
+       amounts stay where they are */
+    .voucher-bills { font-size: 8pt; table-layout: fixed; }
+    .voucher-bills th:nth-child(1) { width: 12%; }
+    .voucher-bills th:nth-child(2) { width: 5%; }
+    .voucher-bills th:nth-child(3) { width: 14%; }
+    .voucher-bills th:nth-child(4) { width: 15%; }
+    .voucher-bills th:nth-child(5) { width: 13%; }
+    .voucher-bills th:nth-child(6) { width: 11%; }
+    .voucher-bills td { overflow-wrap: anywhere; vertical-align: top; }
     .voucher-bills th { text-align: left; font-weight: normal; padding: 0 6px; }
     .voucher-bills td { padding: 1px 6px; }
     .voucher-bills th.r { text-align: right; }

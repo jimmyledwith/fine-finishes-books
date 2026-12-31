@@ -258,6 +258,12 @@ SETTINGS_TAKEN = {
         "/api/settings/check-bank-details/{bank_account}",
         {"bank_name": "First Prairie Bank", "routing_number": "071000013"},
     ),
+    # the choices for QuickBooks voucher checks, put in the form together
+    "Check Printing › Use QuickBooks voucher checks": (
+        "PUT",
+        "/api/settings",
+        {"check_stock": "preprinted", "check_position": "top"},
+    ),
     # the check face's per-field layout (#749) is a company setting, saved
     # and cleared with the rest: an administrator's, like the nudges
     "Check Printing › Reset field layout to defaults": (
