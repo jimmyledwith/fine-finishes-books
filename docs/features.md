@@ -781,7 +781,7 @@ python3 scripts/seed_irs_mock_data.py
 
 ## API reference
 
-All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.json`; 1060 operations on 860 paths across 105 routers. Every endpoint needs a signed-in session or an API token (`Authorization: Bearer sbp_…`, Settings → API Tokens; the token's role decides what it reaches, and no token is an administrator; a token works in the company it was made in only, and on a server with several companies every request names that company with `X-SlowBooks-Company: <file>.db`, the value API Tokens shows, or it is answered 401 "Not authenticated. An API token works only in the company it was made in, …", the same answer a mistyped token gets), except sign-in (`/api/auth/*`), `/health`, `/openapi.json`, the public pay page and its checkout (`/pay/{token}`, `/api/payments/{provider}/create-checkout-session`), the provider webhooks (payments, Stripe, Mercury) and the employee portal under `/portal/`. A refused field answers 422 with a `detail` list and a plain `message` per field (v2.31.1); the value sent back in an entry's `input` is cut to 200 characters with an ellipsis (#810). The tables below are a guide, not the whole list: the generated [API index](https://www.slowbookspro.com/ai/api-index.json) has every operation.
+All endpoints under `/api/`. Swagger docs at `/docs`, the schema at `/openapi.json`; 1063 operations on 863 paths across 105 routers. Every endpoint needs a signed-in session or an API token (`Authorization: Bearer sbp_…`, Settings → API Tokens; the token's role decides what it reaches, and no token is an administrator; a token works in the company it was made in only, and on a server with several companies every request names that company with `X-SlowBooks-Company: <file>.db`, the value API Tokens shows, or it is answered 401 "Not authenticated. An API token works only in the company it was made in, …", the same answer a mistyped token gets), except sign-in (`/api/auth/*`), `/health`, `/openapi.json`, the public pay page and its checkout (`/pay/{token}`, `/api/payments/{provider}/create-checkout-session`), the provider webhooks (payments, Stripe, Mercury) and the employee portal under `/portal/`. A refused field answers 422 with a `detail` list and a plain `message` per field (v2.31.1); the value sent back in an entry's `input` is cut to 200 characters with an ellipsis (#810). The tables below are a guide, not the whole list: the generated [API index](https://www.slowbookspro.com/ai/api-index.json) has every operation.
 
 ### Authentication
 | Endpoint | Methods | Description |
@@ -1308,9 +1308,15 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
 - **Bill job costs** (v2.33.0, #1206): a bill line or an expense line marked
   **Billable** on a job is put on that customer's invoice, and the books
   know what has been billed.
-  - **On the invoice.** **Add job costs (N)** shows on the invoice form
-    while the customer, or the job chosen on the invoice, has billable costs
-    waiting. It opens **Job costs to bill** inside the form: each cost with
+  - **On the invoice.** **Billable costs (N)** shows on the invoice form once
+    a customer is chosen, and on a new invoice the list opens by itself when
+    the job chosen has costs waiting (**Open billable costs by itself** in
+    Settings turns that off). With none waiting it says why: all billed, all
+    on this invoice, or how many costs were entered without Billable. Costs
+    of a job with an estimate or a contract price start unticked, with a
+    note, as they may be in that price already. **Make invoice** on the
+    Unbilled Job Costs report opens the job's list the same way. The button
+    opens **Job costs to bill** inside the form: each cost with
     its date, vendor, document, account, memo, cost and what is already
     billed, a tick, and a **Bill now** amount that starts at what is left. A
     smaller amount bills the cost in part; the rest stays waiting. **Markup

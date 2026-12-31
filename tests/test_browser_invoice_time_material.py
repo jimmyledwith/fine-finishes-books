@@ -131,7 +131,7 @@ def test_hours_and_marked_up_costs_go_on_a_cost_plus_jobs_invoice(
         page.wait_for_function(
             "() => /\\(2\\)/.test(document.getElementById('inv-add-job-costs').textContent)"
         )
-        assert page.evaluate(BUTTON)["text"] == "Add time and material (2)"
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (2)"
         assert page.evaluate(MARK) is True
         page.evaluate("() => InvoicesPage.openJobCosts()")
         _plain(page)
@@ -187,7 +187,7 @@ def test_hours_alone_and_all_costs_unticked(browser, company, job):
     try:
         _visit(page, handled, "#/invoices")
         _new(page, handled, job, job["part"])
-        assert page.evaluate(BUTTON)["text"] == "Add time and material"
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (0)"
         page.evaluate("() => InvoicesPage.openJobCosts()")
         _plain(page)
         assert page.locator("#jc-none").count() == 1
@@ -223,10 +223,10 @@ def test_a_job_with_no_terms_is_marked_cost_plus_from_the_form(
         _visit(page, handled, "#/invoices")
         _new(page, handled, job, job["job"])
         page.wait_for_function("() => InvoicesPage.jobCostsLeft().length === 2")
-        assert page.evaluate(BUTTON)["text"] == "Add job costs (2)"
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (2)"
         assert page.evaluate(MARK) is False
         page.evaluate("async () => { await InvoicesPage.markCostPlus(); }")
-        assert page.evaluate(BUTTON)["text"] == "Add time and material (2)"
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (2)"
         assert page.evaluate(MARK) is True
         terms = client.get(f"/api/jobs/{job['job']}/contract").json()["contract"]
         assert terms["contract_type"] == "cost_plus"
@@ -234,7 +234,7 @@ def test_a_job_with_no_terms_is_marked_cost_plus_from_the_form(
         _terms(company, job["part"], contract_type="lump_sum")
         _new(page, handled, job, job["part"])
         assert page.evaluate(MARK) is True
-        assert page.evaluate(BUTTON)["hidden"] is True
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (0)"
     finally:
         page.close()
 
@@ -634,5 +634,248 @@ def test_costs_are_grouped_as_labor_and_material_with_a_markup_from_settings(
         assert page.evaluate(totals) == ["$0.00", "$12.00"]
         if os.environ.get("TM_SHOT"):
             page.locator("#inv-job-costs").screenshot(path=os.environ["TM_SHOT"])
+    finally:
+        page.close()
+
+
+PANEL = "() => !document.getElementById('inv-job-costs').hidden"
+TICKS = "() => $$('#jc-costs .jc-pick').map(b => b.checked)"
+
+
+def test_the_costs_open_by_themselves_on_a_job_and_say_why_when_none_wait(
+    browser, company, job, client, seed_accounts
+):
+    """Choosing a job with costs waiting opens the list, with the keyboard
+    left where it was; the setting turns that off. The button is there with
+    none waiting and says what is not marked Billable; costs ticked and not
+    added stop the save."""
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, "InvoicesPage.showForm()")
+        assert page.evaluate(BUTTON)["hidden"] is True
+        _pick(page, "#inv-customer-select", job["customer"])
+        page.wait_for_function("() => InvoicesPage.jobCostsLeft().length === 2")
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (2)"
+        assert page.evaluate(PANEL) is False  # a customer alone opens nothing
+        _pick(page, '#invoice-form [name="job_id"]', job["job"])
+        page.wait_for_function(PANEL)
+        assert page.evaluate(TICKS) == [True, True]
+        assert page.evaluate("() => document.activeElement.id") != "inv-job-costs-h"
+        page.evaluate(SAVE)
+        settle(page, handled)
+        assert "not on the invoice yet" in page.evaluate(PROBLEM)
+        # the part has none, and one cost entered without Billable
+        vendor = _ok(company.post("/api/vendors", json={"name": "Sample sub"}))
+        _ok(
+            company.post(
+                "/api/bills",
+                json={
+                    "vendor_id": vendor["id"],
+                    "date": "2026-11-04",
+                    "bill_number": "SUB-6",
+                    "job_id": job["part"],
+                    "lines": [
+                        {
+                            "account_id": seed_accounts["6000"].id,
+                            "quantity": 1,
+                            "rate": 40,
+                        }
+                    ],
+                },
+            )
+        )
+        _pick(page, '#invoice-form [name="job_id"]', job["part"])
+        page.wait_for_function(
+            "() => document.getElementById('inv-add-job-costs').textContent.includes('(0)')"
+        )
+        assert page.evaluate(PANEL) is False
+        page.evaluate("() => InvoicesPage.jobCostButton()")
+        assert "1 cost on this job is not marked Billable" in page.inner_text(
+            "#jc-none"
+        )
+        assert page.locator("#jc-add").count() == 0
+        _ok(company.put("/api/settings", json={"job_cost_auto_open": "false"}))
+        _new(page, handled, job, job["job"])
+        page.wait_for_function("() => InvoicesPage.jobCostsLeft().length === 2")
+        settle(page, handled)
+        assert page.evaluate(PANEL) is False
+    finally:
+        page.close()
+
+
+def test_costs_of_a_job_with_an_estimate_start_unticked(browser, company, job):
+    _ok(
+        company.post(
+            "/api/estimates",
+            json={
+                "customer_id": job["customer"],
+                "job_id": job["job"],
+                "date": "2026-11-01",
+                "lines": [{"description": "The job", "quantity": 1, "rate": 900}],
+            },
+        )
+    )
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _new(page, handled, job, job["job"])
+        page.wait_for_function(PANEL)
+        assert page.evaluate(TICKS) == [False, False]
+        assert "This job has an estimate" in page.inner_text("#jc-costs .jc-priced")
+        # marked cost-plus, they are billed as they come
+        page.evaluate("() => InvoicesPage.markCostPlus()")
+        page.wait_for_function("() => $$('#jc-costs .jc-hours').length === 2")
+        settle(page, handled)
+        assert page.evaluate(TICKS) == [True, True]
+        assert page.locator(".jc-priced").count() == 0
+        if os.environ.get("TM_SHOT"):
+            page.evaluate("() => document.getElementById('splash')?.remove()")
+            page.screenshot(path=os.environ["TM_SHOT"], full_page=True)
+    finally:
+        page.close()
+
+
+def test_the_number_and_the_address_are_typed_on_the_form(
+    browser, company, job, client
+):
+    _ok(
+        company.put(
+            f"/api/customers/{job['customer']}",
+            json={"bill_address1": "1 Sample St", "bill_address2": "Suite 2"},
+        )
+    )
+    page, handled = _open(browser, company)
+    try:
+        for kind, call, form, customer in (
+            ("invoices", "InvoicesPage", "#invoice-form", "#inv-customer-select"),
+            ("estimates", "EstimatesPage", "#est-form", "#est-customer-select"),
+        ):
+            _visit(page, handled, f"#/{kind}")
+            field = kind[:-1] + "_number"
+            first = client.get(f"/api/{kind}/next-number").json()["number"]
+            typed = first.rstrip("0123456789") + "1449"
+            for number, street, two in (
+                (None, "1 Sample St", "Suite 2"),
+                (typed, "9 Other Rd", None),
+            ):
+                _form(page, handled, f"{call}.showForm()")
+                _pick(page, customer, job["customer"])
+                settle(page, handled)
+                assert page.input_value(f'{form} [name="bill_address1"]') == (
+                    "1 Sample St"
+                )
+                if number:
+                    page.fill(f'{form} [name="{field}"]', number)
+                    page.fill(f'{form} [name="bill_address1"]', street)
+                    page.fill(f'{form} [name="bill_address2"]', "")
+                else:
+                    assert page.input_value(f'{form} [name="{field}"]') == first
+                page.fill(f"{form} .line-desc", "Work")
+                page.fill(f"{form} .line-rate", "100")
+                page.evaluate("(f) => document.querySelector(f).requestSubmit()", form)
+                settle(page, handled)
+                page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+                rows = client.get(f"/api/{kind}").json()
+                rows = rows["items"] if isinstance(rows, dict) else rows
+                doc = next(r for r in rows if r[field] == (number or first))
+                doc = client.get(f"/api/{kind}/{doc['id']}").json()
+                assert doc["bill_address1"] == street
+                assert (doc["bill_address2"] or None) == two
+    finally:
+        page.close()
+
+
+BILLABLE = "() => $$('.line-billable').map(b => b.checked)"
+
+
+def test_billable_follows_the_job_on_new_lines_only(
+    browser, company, job, client, seed_accounts
+):
+    page, handled = _open(browser, company)
+    try:
+        for route, call, form in (
+            ("#/bills", "BillsPage", "#bill-form"),
+            ("#/expenses", "ExpensesPage", "#expense-form"),
+        ):
+            _visit(page, handled, route)
+            _form(page, handled, f"{call}.showForm()")
+            page.evaluate(f"() => {call}.addLine()")
+            rows = page.evaluate(BILLABLE)
+            assert not any(rows)
+            _pick(page, f"{form} tr .line-job", job["job"])
+            assert page.evaluate(BILLABLE) == [True] + rows[1:]
+            _pick(page, f'{form} [name="job_id"]', job["part"])
+            assert all(page.evaluate(BILLABLE))
+            # by hand it stays, and a line added after follows the header
+            _tick(page, f"{form} .line-billable", False)
+            _pick(page, f"{form} tr .line-job", job["part"])
+            page.evaluate(f"() => {call}.addLine()")
+            assert page.evaluate(BILLABLE) == [False] + [True] * len(rows)
+        # a saved line keeps what it was saved with
+        vendor = _ok(company.post("/api/vendors", json={"name": "Sample sub"}))
+        bill = _ok(
+            company.post(
+                "/api/bills",
+                json={
+                    "vendor_id": vendor["id"],
+                    "date": "2026-11-04",
+                    "bill_number": "SUB-7",
+                    "job_id": job["part"],
+                    "lines": [
+                        {
+                            "account_id": seed_accounts["6000"].id,
+                            "quantity": 1,
+                            "rate": 40,
+                        }
+                    ],
+                },
+            )
+        )
+        _visit(page, handled, "#/bills")
+        _form(page, handled, f"BillsPage.showForm({bill['id']})")
+        _pick(page, '#bill-form [name="job_id"]', job["job"])
+        assert page.evaluate(BILLABLE)[0] is False
+    finally:
+        page.close()
+
+
+def test_card_charge_and_make_invoice(browser, company, job, client):
+    card = _ok(
+        company.post(
+            "/api/accounts",
+            json={
+                "name": "Sample Card",
+                "account_number": "2150",
+                "account_type": "liability",
+                "bank_kind": "credit_card",
+            },
+        )
+    )
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/")
+        _form(page, handled, "ExpensesPage.showForm(null, { card: true })")
+        assert page.inner_text("#modal-title") == "Card Charge"
+        paid = page.evaluate(
+            "() => [...document.querySelector('#expense-form').paid_from_account_id.options].map(o => o.text)"
+        )
+        assert any("Sample Card" in p for p in paid)
+        assert not any("hecking" in p for p in paid)
+        assert card["id"]
+        # the report's button opens that job's invoice on its list
+        _visit(page, handled, "#/reports")
+        page.evaluate("async () => { await ReportsPage.unbilledJobCosts(); }")
+        page.wait_for_selector('button[aria-label^="Make invoice for"]')
+        page.evaluate(
+            """() => document.querySelector('button[aria-label^="Make invoice for"]').click()"""
+        )
+        page.wait_for_function(
+            "() => document.getElementById('inv-job-costs')?.hidden === false"
+        )
+        assert page.evaluate(TICKS) == [True, True]
+        assert page.evaluate(
+            "() => document.getElementById('invoice-form').job_id.value"
+        ) == str(job["job"])
     finally:
         page.close()

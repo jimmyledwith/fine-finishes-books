@@ -178,6 +178,16 @@ def _customer_bill_to(customer) -> dict:
     return {f"bill_{k}": getattr(customer, f"bill_{k}", None) for k in _ADDRESS_PARTS}
 
 
+def _sent_bill_to(data) -> dict:
+    """The parts of the address the request names, an empty one included."""
+    sent = data.model_fields_set
+    return {
+        name: getattr(data, name) or None
+        for name in (f"bill_{k}" for k in _ADDRESS_PARTS)
+        if name in sent
+    }
+
+
 _MARKUP_PCTS = ("gc_pct", "insurance_pct", "fee_pct", "bond_pct")
 
 
@@ -479,6 +489,12 @@ def list_estimates(
     return _shown_to(request, results)
 
 
+@router.get("/next-number")
+def get_next_estimate_number(db: Session = Depends(get_db)):
+    """The number the next estimate would be given; nothing is reserved."""
+    return {"number": next_estimate_number(db)}
+
+
 @router.get("/{estimate_id}", response_model=EstimateResponse)
 def get_estimate(request: Request, estimate_id: int, db: Session = Depends(get_db)):
     est = (
@@ -514,7 +530,7 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
     cust_id = customer.id
     # The estimate is addressed to the customer, as an invoice is; it was
     # never filled, so its PDF and the invoice it became had no address.
-    bill_to = _customer_bill_to(customer)
+    bill_to = {**_customer_bill_to(customer), **_sent_bill_to(data)}
     # the Tax exempt switch: as sent, else the job's, else the customer's
     # (#864); on, no line is taxed
     exempt = settle_tax_exempt(db, data.tax_exempt, customer, data.job_id)
@@ -553,6 +569,14 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
         data.markup_allowances,
     )
 
+    given = (data.estimate_number or "").strip()
+    if given and (
+        db.query(Estimate.id).filter(Estimate.estimate_number == given).first()
+    ):
+        raise HTTPException(
+            status_code=409, detail=said("Estimate #{} is already in the books.", given)
+        )
+
     estimate = None
     estimate_number = None
     last_err = None
@@ -560,7 +584,7 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
     # window lets two concurrent creates pick the same number. Retry on
     # IntegrityError; the UNIQUE constraint is the safety net.
     for _ in range(10):
-        estimate_number = next_estimate_number(db)
+        estimate_number = given or next_estimate_number(db)
         estimate = Estimate(
             estimate_number=estimate_number,
             customer_id=cust_id,
@@ -592,8 +616,13 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
         except IntegrityError as e:
             if "estimate_number" not in str(e.orig).lower():
                 raise
-            last_err = e
             db.rollback()
+            if given:
+                raise HTTPException(
+                    status_code=409,
+                    detail=said("Estimate #{} is already in the books.", given),
+                ) from e
+            last_err = e
             estimate = None
     if estimate is None:
         raise HTTPException(
@@ -630,7 +659,13 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
         get_settings(db).get("estimate_prefix", "E-")
     )
     if numeric_part.isdigit():
-        set_setting(db, "estimate_next_number", str(int(numeric_part) + 1))
+        following = int(numeric_part) + 1
+        if given:
+            # a number typed in never takes the series back
+            waiting = str(get_settings(db).get("estimate_next_number") or "").strip()
+            if waiting.isdigit():
+                following = max(following, int(waiting))
+        set_setting(db, "estimate_next_number", str(following))
     db.flush()
     pending_attachments.bind(db, pending, "estimate", estimate.id)
 
@@ -704,7 +739,7 @@ def update_estimate(
         if not customer:
             raise HTTPException(status_code=404, detail="Customer not found")
         # a different customer, so their address
-        changes.update(_customer_bill_to(customer))
+        changes.update({**_customer_bill_to(customer), **_sent_bill_to(data)})
     # The Attn contact (#1231): one of the customer's active contacts; the
     # one already picked keeps the name saved with it, and a move to another
     # customer clears it. It prints and posts nothing, so a settled estimate

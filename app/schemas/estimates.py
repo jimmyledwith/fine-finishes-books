@@ -208,6 +208,19 @@ class EstimateLineResponse(BaseModel):
 
 class EstimateCreate(StrictModel):
     customer_id: int
+    estimate_number: Optional[str] = Field(
+        None,
+        max_length=50,
+        description="The number this estimate takes. Left out or blank, the "
+        "next number is assigned; one already in use is refused (409).",
+    )
+    # The address it is prepared for: a part left out is the customer's, and
+    # one sent, empty included, is as sent.
+    bill_address1: Optional[str] = Field(None, max_length=200)
+    bill_address2: Optional[str] = Field(None, max_length=200)
+    bill_city: Optional[str] = Field(None, max_length=100)
+    bill_state: Optional[str] = Field(None, max_length=50)
+    bill_zip: Optional[str] = Field(None, max_length=20)
     # The customer's contact this estimate is addressed to ("Attn:", #1231).
     contact_id: Optional[int] = None
     date: dt_date
@@ -255,6 +268,13 @@ class EstimateCreate(StrictModel):
 
 class EstimateUpdate(StrictModel):
     customer_id: Optional[int] = None
+    # A part left out stays as it is; a move to another customer takes that
+    # customer's, and a part sent with it wins.
+    bill_address1: Optional[str] = Field(None, max_length=200)
+    bill_address2: Optional[str] = Field(None, max_length=200)
+    bill_city: Optional[str] = Field(None, max_length=100)
+    bill_state: Optional[str] = Field(None, max_length=50)
+    bill_zip: Optional[str] = Field(None, max_length=20)
     # The customer's contact this estimate is addressed to ("Attn:", #1231);
     # null clears it.
     contact_id: Optional[int] = None
@@ -375,6 +395,11 @@ def totals_from_dict(data: dict) -> EstimateTotals:
 class EstimateResponse(BaseModel):
     id: int
     estimate_number: str
+    bill_address1: Optional[str] = None
+    bill_address2: Optional[str] = None
+    bill_city: Optional[str] = None
+    bill_state: Optional[str] = None
+    bill_zip: Optional[str] = None
     customer_id: int
     status: EstimateStatus
     date: dt_date

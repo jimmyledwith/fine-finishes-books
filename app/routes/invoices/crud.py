@@ -27,7 +27,7 @@ from app.services.accounting import (
     _q,
 )
 from app.services.invoice_po_links import linked_purchase_orders
-from app.services.numbering import next_invoice_number
+from app.services.numbering import next_invoice_number, peek_invoice_number
 from app.services.pay_applications import (
     invoice_is_release_only,
     invoice_retainage_lines,
@@ -145,6 +145,12 @@ def list_invoices(
     return results
 
 
+@router.get("/next-number")
+def get_next_invoice_number(db: Session = Depends(get_db)):
+    """The number the next invoice would be given; nothing is reserved."""
+    return {"number": peek_invoice_number(db)}
+
+
 @router.get("/{invoice_id}", response_model=InvoiceResponse)
 def get_invoice(invoice_id: int, db: Session = Depends(get_db)):
     inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
@@ -186,7 +192,7 @@ def _check_fair_value(fair_value_amount, total) -> None:
 
 @router.post("", response_model=InvoiceResponse, status_code=201)
 def create_invoice(data: InvoiceCreate, db: Session = Depends(get_db)):
-    return post_invoice(data, db)
+    return post_invoice(data, db, number=(data.invoice_number or "").strip() or None)
 
 
 def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None):
@@ -255,8 +261,15 @@ def post_invoice(data: InvoiceCreate, db: Session, *, number: str | None = None)
     # ship-to the customer's, its country with it; an address part the
     # request gives a value wins. One left out, or sent empty, is the
     # customer's, as it always was on create (an edit's "" blanks a part).
+    # The form's Bill To box is the whole street (bill_to_as_sent), so a
+    # line cleared there stays off.
     given = {k: getattr(data, k) for k in INVOICE_ADDRESS_FIELDS}
-    cust_fields = invoice_addresses(db, customer, {k: v for k, v in given.items() if v})
+    whole = data.bill_to_as_sent
+    cust_fields = invoice_addresses(
+        db,
+        customer,
+        {k: v for k, v in given.items() if v or (whole and k.startswith("bill_"))},
+    )
 
     invoice = None
     invoice_number = None

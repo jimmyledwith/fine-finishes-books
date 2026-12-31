@@ -5074,7 +5074,8 @@ ReportsPage.unbilledJobCosts = async function (prefill) {
         const m = ReportsPage._money;
         const body = data.jobs.map(job => {
             const name = `${job.customer_name}: ${job.job_name}`;
-            const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;"><td colspan="8">${escapeHtml(name)}</td></tr>`;
+            const head = `<tr ${ReportsPage._jobRowOpen(job.job_id)} style="font-weight:600; background:var(--gray-50); cursor:pointer;"><td colspan="8">${escapeHtml(name)}
+                <button type="button" class="btn btn-sm btn-primary" data-write style="margin-left:10px;" aria-label="Make ${escapeHtml(T('invoice'))} for ${escapeHtml(name)}" onclick="event.stopPropagation(); InvoicesPage.showForm(null, ${Number(job.customer_id)}, { jobId: ${Number(job.job_id)}, openJobCosts: true })">Make ${escapeHtml(T('invoice'))}</button></td></tr>`;
             const rows = job.costs.map(c => `<tr>
                 <td>${escapeHtml(c.date)}</td><td>${escapeHtml(c.vendor_name)}</td>
                 <td>${escapeHtml(`${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim())}</td>

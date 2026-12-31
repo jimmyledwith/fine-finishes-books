@@ -957,6 +957,7 @@ const InvoicesPage = {
             item: settings.job_cost_item_id || '',
             markupItem: settings.job_cost_markup_item_id || '',
             markup: settings.job_cost_markup_pct || '',
+            autoOpen: settings.job_cost_auto_open !== 'false',
             home: (settings.home_currency || 'USD').toUpperCase(),
         };
         // the invoice being edited, whose own terms answer by its own rule
@@ -968,7 +969,10 @@ const InvoicesPage = {
             ? parseFloat(inv.tax_amount) : null;
         // what the invoice owed before this edit, for the credit-limit check
         InvoicesPage._editing = id ? { total: parseFloat(inv.total) || 0, paid: parseFloat(inv.amount_paid) || 0 } : null;
+        InvoicesPage._jobCostNotes = {};
         const classGroup = await classFormGroupHtml(inv.class_id);
+        const numberGroup = id || typeof DocNumber === 'undefined' ? '' : DocNumber.html('invoice_number', `${T('Invoice')} #`, await DocNumber.next('/invoices'));
+        const billToGroup = typeof BillTo === 'undefined' ? '' : BillTo.html(inv);
         const jobGroup = await jobFormGroupHtml(inv.job_id, 'inv-customer-select');
         if (InvoicesPage.lineClasses()) await Nonprofit.loadFunds();
         // construction: a line's cost code and type (#1055)
@@ -1004,6 +1008,7 @@ const InvoicesPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="InvoicesPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    ${numberGroup}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${inv.date}"
                             onchange="InvoicesPage._recomputeDueDate()"></div>
@@ -1018,6 +1023,7 @@ const InvoicesPage = {
                         <input name="po_number" value="${escapeHtml(inv.po_number || '')}"></div>
                     <div class="form-group"><label for="inv-contact-select">Attn:</label>
                         <select name="contact_id" id="inv-contact-select">${InvoicesPage.contactOptions(inv.customer_id, inv.contact_id, inv.contact_name)}</select></div>
+                    ${billToGroup}
                     ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!inv.tax_exempt, 'InvoicesPage.recalc()')}${pledgeGroup}${onlineGroup}
                     ${currencyFormGroupsHtml(inv.currency, inv.exchange_rate)}
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
@@ -1037,7 +1043,7 @@ const InvoicesPage = {
                 </table>
                 <div>
                 <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px;" onclick="InvoicesPage.addLine()">+ Add Line</button>
-                <button type="button" class="btn btn-sm btn-secondary" id="inv-add-job-costs" style="margin-top:8px;" data-write hidden aria-expanded="false" aria-controls="inv-job-costs" onclick="InvoicesPage.openJobCosts()">${Terms.text('Add job costs')}</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="inv-add-job-costs" style="margin-top:8px;" data-write hidden aria-expanded="false" aria-controls="inv-job-costs" onclick="InvoicesPage.jobCostButton()">Billable costs</button>
                 <button type="button" class="btn btn-sm btn-secondary" id="inv-mark-cost-plus" style="margin-top:8px;" data-write hidden title="Bill this job for time and material" onclick="InvoicesPage.markCostPlus()">This is a cost-plus job</button>
                 </div>
                 <div id="inv-job-costs" role="group" aria-labelledby="inv-job-costs-h" hidden style="margin-top:10px; padding:10px; border:1px solid var(--gray-300); border-radius:4px;"></div>
@@ -1112,6 +1118,7 @@ const InvoicesPage = {
         if (ncf) ncf.style.display = 'none';
         const contactSel = $('#inv-contact-select');
         if (contactSel) contactSel.innerHTML = InvoicesPage.contactOptions(customerId, '');
+        if (typeof BillTo !== 'undefined') BillTo.fill($('#invoice-form'), InvoicesPage._customers, customerId);
         const customer = InvoicesPage._customers.find(c => c.id == customerId);
         const termsField = $('#invoice-terms');
         if (customer && termsField && customer.terms) {
@@ -1139,6 +1146,7 @@ const InvoicesPage = {
             const contactSel = $('#inv-contact-select');
             if (contactSel) contactSel.innerHTML = InvoicesPage.contactOptions(cust.id, '');
             $('#inv-new-customer-form').style.display = 'none';
+            if (typeof BillTo !== 'undefined') BillTo.fill($('#invoice-form'), InvoicesPage._customers, cust.id);
             InvoicesPage.refreshJobCosts();
             toast(`${T('Customer')} "${cust.name}" created`);
         } catch (err) { toast(err.message, 'error'); }
@@ -1222,8 +1230,9 @@ const InvoicesPage = {
 
     // ── Bill job costs (#1206) ──────────────────────────────────────────
     // The costs marked billable on the customer's jobs, picked onto the
-    // invoice as lines. "Add job costs (N)" shows while any wait; it opens
-    // the Job costs to bill panel inside the form.
+    // invoice as lines. "Billable costs (N)" shows once a customer is chosen;
+    // it opens the Job costs to bill panel inside the form, which opens by
+    // itself on a new invoice for a job with some waiting.
 
     // The costs a row of the form bills: [{bill_line_id, transaction_line_id, amount, markup_pct}]
     rowBilledCosts(row) {
@@ -1257,25 +1266,54 @@ const InvoicesPage = {
         // no button, no asking (a page that draws the form without it)
         if (!form || !$('#inv-add-job-costs')) return;
         const seq = InvoicesPage._jobCostSeq = (InvoicesPage._jobCostSeq || 0) + 1;
-        let costs = [];
+        let costs = [], notes = {}, off = '';
         // a count that cannot be read leaves the button off, never the form
         try {
             const customerId = parseInt(form.customer_id.value);
             const currency = (form.currency ? form.currency.value : '').toUpperCase();
             const home = (InvoicesPage._jobCostSettings || {}).home || 'USD';
-            if (customerId && (!currency || currency === home)) {
+            if (customerId && currency && currency !== home) off = `Costs are billed on an invoice in ${home} only.`;
+            if (customerId && !off) {
                 let url = `/reports/unbilled-job-costs?customer_id=${customerId}`;
                 const jobId = jobIdFromForm(form);
                 if (jobId) url += `&job_id=${jobId}`;
                 if (InvoicesPage._formInvoiceId) url += `&invoice_id=${InvoicesPage._formInvoiceId}`;
-                const data = await API.get(url);
+                const [data, said] = await Promise.all([
+                    API.get(url),
+                    API.get(`/reports/unbilled-job-costs/form-notes?customer_id=${customerId}${jobId ? `&job_id=${jobId}` : ''}`).catch(() => ({})),
+                ]);
+                notes = said || {};
                 costs = ((data && data.jobs) || []).flatMap(j => j.costs || []);
             }
         } catch (e) { costs = []; }
         if (seq !== InvoicesPage._jobCostSeq) return; // a later choice answered first
         InvoicesPage._jobCosts = costs;
+        InvoicesPage._jobCostNotes = { ...notes, off };
         InvoicesPage.closeJobCosts(false);
         InvoicesPage.showJobCostCount();
+        // a new invoice for a job with costs waiting: the list is there to
+        // look over, with the keyboard left where it is
+        if (!InvoicesPage._formInvoiceId && (InvoicesPage._jobCostSettings || {}).autoOpen
+            && jobIdFromForm(form) && InvoicesPage.jobCostsLeft().length) InvoicesPage.openJobCosts({ focus: false });
+    },
+
+    // The button opens the list; while it is open it goes to it, with what
+    // is ticked and typed there kept
+    jobCostButton() {
+        if ($('#inv-job-costs') && !$('#inv-job-costs').hidden) $('#inv-job-costs-h')?.focus();
+        else InvoicesPage.openJobCosts();
+    },
+
+    // Why no cost is waiting
+    noCostsWhy() {
+        const notes = InvoicesPage._jobCostNotes || {};
+        const place = Terms.text(InvoicesPage.jobTerms() ? 'on this job' : "on this customer's jobs");
+        const unmarked = Number(notes.not_billable) || 0;
+        const tell = unmarked ? ` ${unmarked} ${unmarked === 1 ? 'cost' : 'costs'} ${place} ${unmarked === 1 ? 'is' : 'are'} not marked Billable. Tick Billable on the bill or expense line to bill it.` : '';
+        if (notes.off) return notes.off;
+        if ((InvoicesPage._jobCosts || []).length) return `Every billable cost ${place} is on this invoice.${tell}`;
+        if (Number(notes.billed)) return `Every billable cost ${place} has been billed.${tell}`;
+        return `No billable costs are waiting ${place}.${tell}`;
     },
 
     showJobCostCount() {
@@ -1285,16 +1323,11 @@ const InvoicesPage = {
         const terms = InvoicesPage.jobTerms();
         const mark = $('#inv-mark-cost-plus');
         if (mark) mark.hidden = !(terms && !terms.type && Terms.isConstruction());
-        // a cost-plus job always offers it: hours are typed in, so there is
-        // something to add with no cost waiting
-        if (terms && terms.costPlus) {
-            btn.textContent = n ? `Add time and material (${n})` : 'Add time and material';
-            btn.hidden = false;
-            return;
-        }
-        btn.textContent = Terms.text(`Add job costs (${n})`);
-        btn.hidden = n === 0;
-        if (n === 0) InvoicesPage.closeJobCosts(false);
+        btn.textContent = `Billable costs (${n})`;
+        // there once a customer is chosen, with none waiting too: it says why
+        btn.hidden = !parseInt($('#invoice-form')?.customer_id.value);
+        // (a cost-plus job's panel has its hours, with no cost waiting)
+        if (n === 0 && !(terms && terms.costPlus)) InvoicesPage.closeJobCosts(false);
     },
 
     // ── Time and material (cost-plus jobs) ──────────────────────────────
@@ -1334,7 +1367,8 @@ const InvoicesPage = {
                 opt.dataset.feePct = j.bills_fee_pct ?? '';
                 opt.dataset.feeAmount = j.bills_fee_amount ?? '';
             }
-            InvoicesPage.showJobCostCount();
+            // its costs are looked at again: they start ticked now
+            await InvoicesPage.refreshJobCosts();
             $('#inv-add-job-costs')?.focus();
             toast(Terms.text("Job set to cost-plus. Its fee is on the job's Contract tab."));
         } catch (err) { toast(err.message, 'error'); }
@@ -1687,13 +1721,13 @@ const InvoicesPage = {
         return { item: own || named || (tagged.length === 1 ? tagged[0] : null), text: named ? (done || rest) : text };
     },
 
-    openJobCosts() {
+    openJobCosts({ focus = true } = {}) {
         const panel = $('#inv-job-costs');
         const btn = $('#inv-add-job-costs');
         const costs = InvoicesPage.jobCostsLeft();
         const terms = InvoicesPage.jobTerms();
         const tm = !!(terms && terms.costPlus);
-        if (!panel || (!costs.length && !tm)) return;
+        if (!panel || (!costs.length && !tm && !parseInt($('#invoice-form')?.customer_id.value))) return;
         const cfg = InvoicesPage._jobCostSettings || {};
         // a cost-plus job's own fee is its markup; a fixed fee is billed by
         // itself and marks nothing up
@@ -1703,9 +1737,14 @@ const InvoicesPage = {
         const itemOpts = (picked) => '<option value="">Select...</option>'
             + items.map(i => `<option value="${i.id}"${ItemQuickAdd.nest(i)} ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         const jobs = [...new Set(costs.map(c => c.job_id))];
+        // Costs that may be in the price of an estimate or a contract already
+        // start unticked, and the list says so
+        const priced = (InvoicesPage._jobCostNotes || {}).priced || {};
+        const why = { estimate: 'This job has an estimate', contract: 'This job has a contract price' };
+        const warnHtml = (jobId) => !priced[jobId] ? '' : `<tr class="jc-priced"><td colspan="${tm ? 13 : 10}" style="color:var(--text-danger);">${escapeHtml(Terms.text(why[priced[jobId]] || why.estimate))}, so these costs start unticked. Tick only what is extra to that price.</td></tr>`;
         const rows = jobs.map(jobId => {
             const mine = tm ? InvoicesPage.sortCosts(costs.filter(c => c.job_id === jobId)) : costs.filter(c => c.job_id === jobId);
-            return `<tr><th scope="colgroup" colspan="${tm ? 13 : 10}" style="text-align:left; background:var(--gray-50);">${escapeHtml(mine[0].job_name)}</th></tr>`
+            return `<tr><th scope="colgroup" colspan="${tm ? 13 : 10}" style="text-align:left; background:var(--gray-50);">${escapeHtml(mine[0].job_name)}</th></tr>${warnHtml(jobId)}`
                 + mine.map((c, n) => {
                     const kind = InvoicesPage.isLabor(c) ? 'labor' : 'material';
                     const first = tm && (!n || InvoicesPage.isLabor(mine[n - 1]) !== InvoicesPage.isLabor(c));
@@ -1714,7 +1753,7 @@ const InvoicesPage = {
                     const on = InvoicesPage.costItem(c).item;
                     const doc = `${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim();
                     return `${first ? InvoicesPage.costGroupHtml(kind, jobId, c.job_name) : ''}<tr data-cost="${key}"${tm ? ` data-group="${kind}-${jobId}"` : ''}>
-                        <td style="text-align:center"><input type="checkbox" class="jc-pick" aria-label="Bill ${label}" checked></td>
+                        <td style="text-align:center"><input type="checkbox" class="jc-pick" aria-label="Bill ${label}"${priced[jobId] ? '' : ' checked'}></td>
                         <td>${escapeHtml(c.date)}</td>
                         <td>${escapeHtml(c.vendor_name || '')}</td>
                         <td>${escapeHtml(doc)}</td>
@@ -1732,11 +1771,11 @@ const InvoicesPage = {
                     </tr>`;
                 }).join('');
         }).join('');
-        const none = tm && !costs.length;
+        const none = !costs.length;
         panel.innerHTML = `
             <h3 id="inv-job-costs-h" tabindex="-1" style="margin:0 0 8px; font-size:14px;">${escapeHtml(T('Job'))} costs to bill</h3>
             ${tm ? InvoicesPage.timeSectionHtml(itemOpts(InvoicesPage.timeItem())) : ''}
-            ${none ? '<p class="hint" id="jc-none">No costs are waiting on this job. A bill or expense line shows here once it is on the job and marked Billable.</p>' : `
+            ${none ? '<p class="hint" id="jc-none"></p>' : `
             ${tm ? '<p class="hint" style="margin:0 0 6px;">If a labor bill is ticked here, don\'t type the same hours above.</p>' : ''}
             <div class="form-grid">
                 <div class="form-group"><label for="jc-markup">${tm ? 'Material markup %' : 'Markup %'}</label>
@@ -1754,7 +1793,7 @@ const InvoicesPage = {
             <div style="overflow-x:auto;"${tm ? ' oninput="InvoicesPage.chargeAmounts()" onchange="InvoicesPage.chargeAmounts()"' : ''}>
             <table class="line-items-table">
                 <thead><tr>
-                    <th scope="col"${tm ? ' class="jc-all"' : ''}>${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;" checked onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">${tm ? 'Description on the invoice' : 'Memo'}</th><th scope="col">Billed on item</th>
+                    <th scope="col"${tm ? ' class="jc-all"' : ''}>${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;"' + (jobs.some(j => priced[j]) ? '' : ' checked') + ' onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">${tm ? 'Description on the invoice' : 'Memo'}</th><th scope="col">Billed on item</th>
                     <th scope="col" class="col-amount">Cost</th><th scope="col" class="col-amount">Billed</th><th scope="col" class="col-amount">${tm ? 'Cost to bill' : 'Bill now'}</th>${tm ? '<th scope="col">Hours or qty</th><th scope="col">Your rate</th><th scope="col" class="col-amount">Charge</th>' : ''}
                 </tr></thead>
                 <tbody id="jc-costs">${rows}</tbody>
@@ -1764,9 +1803,10 @@ const InvoicesPage = {
             ${tm ? InvoicesPage.tidyHtml() : ''}
             <p id="jc-problem" role="alert" style="color:var(--text-danger); margin:6px 0 0 0;"></p>
             <div style="display:flex; gap:6px; margin-top:8px;">
-                <button type="button" class="btn btn-sm btn-primary" id="jc-add" onclick="InvoicesPage.addJobCosts()">${tm ? 'Add to invoice' : 'Add selected costs'}</button>
-                <button type="button" class="btn btn-sm btn-secondary" onclick="InvoicesPage.closeJobCosts(true)">Cancel</button>
+                ${none && !tm ? '' : `<button type="button" class="btn btn-sm btn-primary" id="jc-add" onclick="InvoicesPage.addJobCosts()">${tm ? 'Add to invoice' : 'Add selected costs'}</button>`}
+                <button type="button" class="btn btn-sm btn-secondary" onclick="InvoicesPage.closeJobCosts(true)">${none && !tm ? 'Close' : 'Cancel'}</button>
             </div>`;
+        if (none) $('#jc-none').textContent = InvoicesPage.noCostsWhy();
         panel.hidden = false;
         InvoicesPage._timeRate = tm ? InvoicesPage.timeItemRate() : '';
         if (tm) {
@@ -1776,7 +1816,7 @@ const InvoicesPage = {
             InvoicesPage.chargeAmounts();
         }
         if (btn) btn.setAttribute('aria-expanded', 'true');
-        $('#inv-job-costs-h').focus();
+        if (focus) $('#inv-job-costs-h').focus();
     },
 
     tickAllCosts(on) {
@@ -1996,6 +2036,12 @@ const InvoicesPage = {
         if (hint) hint.innerHTML = PaymentTerms.hintHtml(d);
     },
 
+    billToPayload(form, id) {
+        const sent = typeof BillTo === 'undefined' ? {} : BillTo.payload(form);
+        // a new one: the boxes are the whole address, a cleared line included
+        return id || !Object.keys(sent).length ? sent : { ...sent, bill_to_as_sent: true };
+    },
+
     async save(e, id) {
         e.preventDefault();
         const form = e.target;
@@ -2012,6 +2058,11 @@ const InvoicesPage = {
                 toastPosted(InvoicesPage.savedToast(true, form));
                 App.refresh();
             } catch (err) { toast(err.message, 'error'); }
+            return;
+        }
+        // costs ticked in the open list and not added yet would be left off
+        if (!$('#inv-job-costs')?.hidden && $('#jc-costs .jc-pick:checked')) {
+            InvoicesPage.jobCostProblem('The ticked costs are not on the invoice yet. Add them, or press Cancel to leave them for later.', $('#jc-add'));
             return;
         }
         // hours typed in the panel and not added yet would be left off
@@ -2050,6 +2101,8 @@ const InvoicesPage = {
             payment_term_id: termSel.payment_term_id,
             po_number: form.po_number.value || null,
             ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
+            ...(typeof DocNumber === 'undefined' || id ? {} : DocNumber.payload(form, 'invoice_number')),
+            ...InvoicesPage.billToPayload(form, id),
             is_pledge: form.is_pledge ? form.is_pledge.checked : false,
             no_online_payment: form.no_online_payment ? form.no_online_payment.checked : false,
             class_id: classIdFromForm(form),

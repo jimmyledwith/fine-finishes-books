@@ -186,6 +186,20 @@ def unbilled_job_costs(
     )
 
 
+@router.get(
+    "/unbilled-job-costs/form-notes", dependencies=[Depends(refuse_unknown_filters)]
+)
+def unbilled_job_costs_form_notes(
+    db: Session = Depends(get_db),
+    customer_id: _CUST_Q = None,
+    job_id: _JOB_Q = None,
+):
+    """What the invoice form says beside the waiting costs: the jobs whose
+    costs may be in a price already (`priced`, by job id), and how many
+    costs are billed in full or were entered without Billable."""
+    return job_cost_billing.form_notes(db, customer_id=customer_id, job_id=job_id)
+
+
 @router.get("/unbilled-job-costs/pdf", dependencies=[Depends(refuse_unknown_filters)])
 def unbilled_job_costs_pdf(
     db: Session = Depends(get_db),

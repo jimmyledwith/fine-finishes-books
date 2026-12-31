@@ -288,6 +288,7 @@ const EstimatesPage = {
         if (ncf) ncf.style.display = 'none';
         const contactSel = $('#est-contact-select');
         if (contactSel) contactSel.innerHTML = EstimatesPage.contactOptions(customerId, '');
+        if (typeof BillTo !== 'undefined') BillTo.fill($('#est-form'), EstimatesPage._customers, customerId, { payer: false });
     },
 
     // The contacts the estimate's customer has, for its Attn picker (#1231).
@@ -347,6 +348,8 @@ const EstimatesPage = {
         EstimatesPage._defaultMarkup = settings.estimate_default_markup_pct || '';
         const lineMarkup = EstimatesPage.isLineMarkup();
         const classGroup = await classFormGroupHtml(est.class_id);
+        const numberGroup = id || typeof DocNumber === 'undefined' ? '' : DocNumber.html('estimate_number', 'Estimate #', await DocNumber.next('/estimates'));
+        const billToGroup = typeof BillTo === 'undefined' ? '' : BillTo.html(est, 'Prepared For');
         const jobGroup = await jobFormGroupHtml(est.job_id, 'est-customer-select');
         await CostCodes.load();
         await CostTypes.load();
@@ -379,12 +382,14 @@ const EstimatesPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="EstimatesPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    ${numberGroup}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${est.date}"></div>
                     <div class="form-group"><label>Expiration Date</label>
                         <input name="expiration_date" type="date" value="${est.expiration_date || ''}"></div>
                     <div class="form-group"><label for="est-contact-select">Attn:</label>
                         <select name="contact_id" id="est-contact-select">${EstimatesPage.contactOptions(est.customer_id, est.contact_id, est.contact_name)}</select></div>
+                    ${billToGroup}
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((est.tax_rate || 0) * 100).toFixed(4)}"
                             oninput="EstimatesPage.recalc()"></div>
@@ -994,6 +999,8 @@ const EstimatesPage = {
             tax_rate: (parseFloat(form.tax_rate.value) || 0) / 100,
             notes: form.notes.value || null,
             ...(typeof ContactsPanel === 'undefined' ? {} : ContactsPanel.contactPayload(form)),
+            ...(typeof DocNumber === 'undefined' || id ? {} : DocNumber.payload(form, 'estimate_number')),
+            ...(typeof BillTo === 'undefined' ? {} : BillTo.payload(form)),
             class_id: classIdFromForm(form),
             job_id: jobIdFromForm(form),
             tax_exempt: TaxExempt.value(form),

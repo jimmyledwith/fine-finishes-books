@@ -33,7 +33,7 @@ const HomePage = {
     ],
     PAID_NOW: [
         { id: 'expense', name: 'Enter Expense', note: 'Already paid: check, cash, debit', do: 'ExpensesPage.showForm()', see: '#/expenses' },
-        { id: 'charge', name: 'Card Charge', note: 'Put on a credit card', do: 'CCChargesPage.showForm()', see: '#/cc-charges' },
+        { id: 'charge', name: 'Card Charge', note: 'Put on a credit card', do: 'ExpensesPage.showForm(null, { card: true })', see: '#/expenses' },
     ],
     LOOK_UP: [
         { id: 'jobs', get name() { return T('Jobs'); }, go: '#/jobs', add: 'JobsPage.showForm()', what: 'job' },

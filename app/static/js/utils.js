@@ -3799,6 +3799,81 @@ const Outline = {
     },
 };
 
+// The number box of a new invoice or estimate. It starts with the next number
+// in the series; left alone, nothing is sent and the server gives the number,
+// so two people saving at once never collide.
+const DocNumber = {
+    // `path`: '/invoices' or '/estimates'
+    async next(path) {
+        try { return (await API.get(`${path}/next-number`)).number || ''; } catch (e) { return ''; }
+    },
+    html(name, label, next) {
+        return `<div class="form-group"><label>${escapeHtml(label)}</label>
+            <input name="${name}" maxlength="50" autocomplete="off" value="${escapeHtml(next || '')}" data-next="${escapeHtml(next || '')}" placeholder="Next number"></div>`;
+    },
+    payload(form, name) {
+        const box = form[name];
+        const typed = box ? box.value.trim() : '';
+        return typed && typed !== box.dataset.next ? { [name]: typed } : {};
+    },
+};
+
+// The address an invoice or an estimate goes to, on the form: the customer's,
+// or the payer's (a parent billed for its sub-customer), changed for this
+// document alone. Sent only once it is changed, so an address left alone is
+// the one the server reads for the customer.
+const BillTo = {
+    PARTS: [['address1', 'Street'], ['address2', 'Line 2'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP']],
+    html(doc, label = 'Bill To') {
+        const box = ([part, name]) => `<input name="bill_${part}" class="bill-to-${part}" maxlength="${{ city: 100, state: 50, zip: 20 }[part] || 200}" autocomplete="off" placeholder="${name}" aria-label="${escapeHtml(label)} ${name}" value="${escapeHtml(doc[`bill_${part}`] || '')}" data-filled="${escapeHtml(doc[`bill_${part}`] || '')}">`;
+        const [street, two, ...rest] = BillTo.PARTS.map(box);
+        return `<div class="form-group bill-to" role="group" aria-label="${escapeHtml(label)}"><label>${escapeHtml(label)}</label>${street}${two}<div class="bill-to-city">${rest.join('')}</div></div>`;
+    },
+    // A customer chosen: their address, or their payer's
+    fill(form, customers, customerId, { payer = true } = {}) {
+        if (!form || !form.bill_address1) return;
+        const customer = (customers || []).find(c => String(c.id) === String(customerId)) || {};
+        const parent = payer && customer.bill_with_parent && customer.parent_customer_id;
+        const from = parent ? ((customers || []).find(c => c.id === customer.parent_customer_id) || {}) : customer;
+        for (const [part] of BillTo.PARTS) {
+            const box = form[`bill_${part}`];
+            box.value = box.dataset.filled = from[`bill_${part}`] || '';
+        }
+    },
+    payload(form) {
+        if (!form.bill_address1) return {};
+        const boxes = BillTo.PARTS.map(([part]) => form[`bill_${part}`]);
+        if (boxes.every(b => b.value === b.dataset.filled)) return {};
+        return Object.fromEntries(boxes.map(b => [b.name, b.value.trim()]));
+    },
+};
+
+// Billable on a bill or an expense line: ticked when a new line has a job, its
+// own or the header's, and off again with none. A box ticked or cleared by
+// hand stays as it was put, and a line already saved is never changed.
+const BillableDefault = {
+    attach(form) {
+        if (!form || !form.addEventListener) return;
+        form.addEventListener('change', (e) => {
+            const el = e.target;
+            if (!el || !el.matches) return;
+            if (el.matches('.line-billable')) el.dataset.hand = '1';
+            else if (el.matches('[name="job_id"], .line-job')) BillableDefault.follow(form);
+        });
+        BillableDefault.follow(form);
+    },
+    follow(form) {
+        if (!form || !form.querySelectorAll) return;
+        const header = form.querySelector('[name="job_id"]');
+        for (const box of form.querySelectorAll('.line-billable')) {
+            const row = box.closest('tr');
+            if (box.dataset.hand || !row || row.dataset.saved) continue;
+            const own = row.querySelector('.line-job');
+            box.checked = !!((own && own.value) || (header && header.value));
+        }
+    },
+};
+
 const JobPicker = {
     // How the job is billed (its own contract type and fee, or the job's
     // above it), for a form that offers more on a cost-plus job.

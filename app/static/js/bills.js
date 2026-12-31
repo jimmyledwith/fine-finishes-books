@@ -613,6 +613,7 @@ const BillsPage = {
         const dueBox = document.getElementById('bill-due-date');
         if (dueBox && typeof dueBox.addEventListener === 'function') dueBox.addEventListener('input', () => BillsPage.drawTermsHint());
         BillsPage.termsHint(true);
+        if (typeof BillableDefault !== 'undefined') BillableDefault.attach(document.getElementById('bill-form'));
         if (bill) {
             const vendorSel = document.getElementById('bill-vendor');
             if (vendorSel) vendorSel.value = bill.vendor_id;
@@ -659,7 +660,7 @@ const BillsPage = {
         // the browser measures it, which made the column 313px wide, wider on
         // a Mac's fonts, and the lines too wide for the dialog beside the
         // vendor summary (#1452).
-        return `<tr data-billline="${idx}" data-line-id="${l.id || ''}" data-po-line="${l.purchase_order_line_id || ''}">
+        return `<tr data-billline="${idx}" data-line-id="${l.id || ''}" data-po-line="${l.purchase_order_line_id || ''}"${line ? ' data-saved="1"' : ''}>
                 <td><select class="line-item" onchange="BillsPage.itemSelected(this)">${ItemQuickAdd.options(BillsPage._items, l.item_id)}</select></td>
                 <td>${AccountQuickAdd.picker(`<select class="line-account" style="width:100%;"${stock ? ' disabled title="Stock items are recorded in Inventory"' : ''}><option value="">Choose...</option>${acctOpts}</select>`, 'bill', { disabled: stock })}</td>
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
@@ -1007,6 +1008,7 @@ const BillsPage = {
     addLine(line = null) {
         const idx = BillsPage.lineCount++;
         $('#bill-lines').insertAdjacentHTML('beforeend', BillsPage.lineHtml(idx, line, !!document.getElementById('bill-form')));
+        if (!line && typeof BillableDefault !== 'undefined') BillableDefault.follow(document.getElementById('bill-form'));
     },
 
     // A carried-over bill's lines stay as they came (#713): its edit form
