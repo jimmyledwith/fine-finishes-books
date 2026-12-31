@@ -113,6 +113,9 @@ DEFAULT_SETTINGS = {
     "job_cost_item_id": "",
     "job_cost_markup_item_id": "",
     "job_cost_markup_pct": "",
+    # "true" opens the billable costs by itself on a new invoice for a job
+    # that has some waiting.
+    "job_cost_auto_open": "true",
     "operator_name": "",
     "operator_email": "",
     # Desktop: "true" signs the company out whenever the app is quit, so the

@@ -409,6 +409,77 @@ def unbilled_report(
     }
 
 
+def form_notes(
+    db: Session, *, customer_id: Optional[int] = None, job_id: Optional[int] = None
+) -> dict:
+    """What an invoice form says about the costs of the customer's jobs, or
+    of the job and those under it. ``priced`` maps a job id to why its costs
+    may be in a price already: "contract" (a contract that is not cost-plus)
+    or "estimate" (an estimate on it or on a job above it, not lost or
+    void). ``billed`` counts the costs billed in full, ``not_billable`` the
+    ones entered without Billable."""
+    from app.models.estimates import Estimate, EstimateStatus
+    from app.services.jobs_service import with_sub_jobs
+
+    jobs_q = db.query(Job)
+    if job_id is not None:
+        jobs_q = jobs_q.filter(Job.id.in_(with_sub_jobs(db, [job_id])))
+    if customer_id is not None:
+        jobs_q = jobs_q.filter(Job.customer_id == customer_id)
+    jobs = list(jobs_q)
+    ids = [j.id for j in jobs]
+    if not ids:
+        return {"priced": {}, "billed": 0, "not_billable": 0}
+
+    lineage = {j.id: j.lineage for j in jobs}
+    above = {a.id for chain in lineage.values() for a in chain}
+    estimated = {
+        i
+        for (i,) in db.query(Estimate.job_id).filter(
+            Estimate.job_id.in_(above),
+            Estimate.status.notin_((EstimateStatus.REJECTED, EstimateStatus.VOID)),
+        )
+    }
+    priced = {}
+    for job in jobs:
+        terms = job.billing_terms
+        if terms is not None:
+            if terms.contract_type not in ("cost_plus", "gmp"):
+                priced[job.id] = "contract"
+        elif any(a.id in estimated for a in lineage[job.id]):
+            priced[job.id] = "estimate"
+
+    rows = cost_rows(db, job_ids=ids, include_billed=True)
+    bills = (
+        db.query(func.count(BillLine.id))
+        .join(Bill, Bill.id == BillLine.bill_id)
+        .filter(
+            BillLine.is_billable.isnot(True),
+            BillLine.amount > 0,
+            Bill.status.notin_((BillStatus.VOID, BillStatus.DRAFT)),
+            func.coalesce(BillLine.job_id, Bill.job_id).in_(ids),
+        )
+        .scalar()
+    )
+    spent = [
+        i
+        for (i,) in db.query(Transaction.id)
+        .join(TransactionLine, TransactionLine.transaction_id == Transaction.id)
+        .filter(
+            Transaction.source_type == EXPENSE_SOURCE,
+            TransactionLine.is_billable.isnot(True),
+            TransactionLine.debit > 0,
+            func.coalesce(TransactionLine.job_id, Transaction.job_id).in_(ids),
+        )
+    ]
+    voided = _voided_expenses(db, set(spent))
+    return {
+        "priced": priced,
+        "billed": sum(1 for r in rows if r["unbilled"] <= 0),
+        "not_billable": bills + sum(1 for i in spent if i not in voided),
+    }
+
+
 def unbilled_by_job(
     db: Session,
     *,

@@ -228,6 +228,13 @@ NO_ONLINE_PAYMENT_DESCRIPTION = (
 
 class InvoiceCreate(StrictModel):
     customer_id: int
+    invoice_number: Optional[str] = Field(
+        None,
+        max_length=50,
+        description="The number this invoice takes. Left out or blank, the "
+        "next number in the company's series is assigned; one already in use "
+        "is refused (409).",
+    )
     date: dt_date
     due_date: Optional[dt_date] = None
     terms: str = "Net 30"
@@ -238,6 +245,12 @@ class InvoiceCreate(StrictModel):
     po_number: Optional[str] = None
     # The customer's contact this invoice is addressed to ("Attn:", #1231).
     contact_id: Optional[int] = None
+    bill_to_as_sent: bool = Field(
+        False,
+        description="True takes the bill_ address parts sent as the whole "
+        "Bill To street: a part sent empty is left off. Otherwise a part "
+        "left out or sent empty is the customer's.",
+    )
     bill_address1: Optional[str] = None
     bill_address2: Optional[str] = None
     bill_city: Optional[str] = None

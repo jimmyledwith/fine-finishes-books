@@ -88,6 +88,22 @@ def _highest_in_series(numbers, prefix: str) -> tuple[int | None, int]:
 
 
 def next_invoice_number(db: Session) -> str:
+    """The number the next invoice gets, taken: the counter in Settings
+    moves past it, in the caller's transaction."""
+    from app.services.settings_service import set_setting
+
+    candidate, n = _invoice_number(db)
+    set_setting(db, "invoice_next_number", str(n + 1))
+    return candidate
+
+
+def peek_invoice_number(db: Session) -> str:
+    """The number the next invoice would get, with nothing written: what a
+    new invoice's number box starts with."""
+    return _invoice_number(db)[0]
+
+
+def _invoice_number(db: Session) -> tuple[str, int]:
     """Settings -> Invoice prefix + Next invoice #.
 
     Both were saved and never read: invoices stayed "1001..." with a prefix
@@ -108,7 +124,6 @@ def next_invoice_number(db: Session) -> str:
     also start over ("0001" keeps its zeros: 2026-0001).
     """
     from app.models.settings import DEFAULT_SETTINGS
-    from app.services.settings_service import set_setting
 
     settings = get_all_settings(db)
     prefix = (settings.get("invoice_prefix") or "").strip()
@@ -132,8 +147,7 @@ def next_invoice_number(db: Session) -> str:
         if db.query(Invoice.id).filter(Invoice.invoice_number == candidate).first():
             n += 1
             continue
-        set_setting(db, "invoice_next_number", str(n + 1))
-        return candidate
+        return candidate, n
 
 
 def next_credit_memo_number(db: Session) -> str:

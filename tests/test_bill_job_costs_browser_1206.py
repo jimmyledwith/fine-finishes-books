@@ -137,7 +137,7 @@ def test_costs_are_picked_onto_a_new_invoice_in_part_with_markup_in_the_rate(
         _form(page, handled, f"InvoicesPage.showForm(null, {waiting['customer']})")
         assert page.evaluate(BUTTON) == {
             "hidden": False,
-            "text": "Add job costs (2)",
+            "text": "Billable costs (2)",
             "expanded": "false",
         }
         page.evaluate("() => InvoicesPage.openJobCosts()")
@@ -188,7 +188,7 @@ def test_costs_are_picked_onto_a_new_invoice_in_part_with_markup_in_the_rate(
             }
         ]
         # both costs still have something left: 180.00 and 60.00
-        assert page.evaluate(BUTTON)["text"] == "Add job costs (2)"
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (2)"
         page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
         settle(page, handled)
         page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
@@ -222,8 +222,8 @@ def test_markup_on_its_own_line_and_an_edit_that_drops_a_cost(
             ("36", 0, str(waiting["markup_item"])),
         ]
         assert rows[2]["desc"] == "Markup 10% on job costs"
-        # nothing waits now, so the button is gone
-        assert page.evaluate(BUTTON)["hidden"] is True
+        # nothing waits now, and the button says so
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (0)"
         page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
         settle(page, handled)
         page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
@@ -240,7 +240,7 @@ def test_markup_on_its_own_line_and_an_edit_that_drops_a_cost(
         _form(page, handled, f"InvoicesPage.showForm({inv['id']})")
         rows = page.evaluate(ROWS)
         assert [r["badge"] for r in rows] == [True, True, False]
-        assert page.evaluate(BUTTON)["hidden"] is True
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (0)"
         page.evaluate(
             "() => InvoicesPage.removeLine(Number("
             "document.querySelectorAll('#inv-lines tr')[1].dataset.line))"
@@ -248,7 +248,7 @@ def test_markup_on_its_own_line_and_an_edit_that_drops_a_cost(
         settle(page, handled)
         assert page.evaluate(BUTTON) == {
             "hidden": False,
-            "text": "Add job costs (1)",
+            "text": "Billable costs (1)",
             "expanded": "false",
         }
         page.evaluate("() => document.getElementById('invoice-form').requestSubmit()")
@@ -265,24 +265,20 @@ def test_markup_on_its_own_line_and_an_edit_that_drops_a_cost(
 def test_a_nonprofit_adds_selected_costs_too(browser, company, waiting):
     """The panel's add button reads "Add selected costs" in every company
     type; it never takes the company's word for an invoice. The panel's
-    heading and the form's button still do."""
+    heading still does."""
     _ok(company.put("/api/settings", json={"company_type": "nonprofit"}))
     page, handled = _open(browser, company)
     try:
         _visit(page, handled, "#/invoices")
         _form(page, handled, f"InvoicesPage.showForm(null, {waiting['customer']})")
         assert page.evaluate("() => Terms.isNonprofit()") is True
-        words = page.evaluate("() => [Terms.text('Add job costs (2)')]")
-        assert words != ["Add job costs (2)"], words
-        # the heading in the company's word and sentence capitals
-        words.append("Grant costs to bill")
-        assert page.evaluate(BUTTON)["text"] == words[0]
+        assert page.evaluate(BUTTON)["text"] == "Billable costs (2)"
         page.evaluate("() => InvoicesPage.openJobCosts()")
         got = page.evaluate("""() => ({
             add: document.getElementById('jc-add').textContent,
             heading: document.getElementById('inv-job-costs-h').textContent,
         })""")
-        assert got == {"add": "Add selected costs", "heading": words[1]}
+        assert got == {"add": "Add selected costs", "heading": "Grant costs to bill"}
     finally:
         page.close()
 

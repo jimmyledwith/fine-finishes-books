@@ -32,8 +32,8 @@ function evaluate(ctx, src, from, to, template = false) {
 }
 
 const CASES = [
-    ['nonprofit', 'Grant', 'donor', 'Add grant costs'],
-    ['business', 'Job', 'customer', 'Add job costs'],
+    ['nonprofit', 'Grant', 'donor', 'Billable costs'],
+    ['business', 'Job', 'customer', 'Billable costs'],
 ];
 
 for (const [mode, Word, person, add] of CASES) {

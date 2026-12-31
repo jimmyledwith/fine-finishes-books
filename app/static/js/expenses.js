@@ -86,7 +86,9 @@ const ExpensesPage = {
             || paidFrom[0];
     },
 
-    async showForm(keepPaidFromId) {
+    // `card`: the front page's Card Charge, the same form over the company's
+    // credit cards, starting on the one used last
+    async showForm(keepPaidFromId, { card = false } = {}) {
         const [vendors, accounts] = await Promise.all([
             API.get('/vendors?active_only=true'),
             API.get('/accounts'),
@@ -103,12 +105,16 @@ const ExpensesPage = {
         // 5100 Materials Cost as often as against an expense (W-L18).
         const expenseAccts = PurchaseAccounts.withBalanceSheet(accounts);  // and the balance-sheet accounts (#766)
         ExpensesPage._expenseAccounts = expenseAccts;
-        const paidFrom = ExpensesPage.paidFromAccounts(accounts, keepPaidFromId);
+        const allPaidFrom = ExpensesPage.paidFromAccounts(accounts, keepPaidFromId);
+        const cards = card ? allPaidFrom.filter(a => a.bank_kind === 'credit_card') : [];
+        const onCard = cards.length > 0;
+        const paidFrom = onCard ? cards : allPaidFrom;
+        ExpensesPage._onCard = onCard;
         const acctOpt = a => `<option value="${a.id}">${accountLabel(a)}${a.is_active === false ? ' (inactive)' : ''}</option>`;
-        const checking = ExpensesPage.startPaidFrom(paidFrom, App.settings);
+        const checking = (onCard && cards.find(a => a.id === ExpensesPage._lastCard)) || ExpensesPage.startPaidFrom(paidFrom, App.settings);
         PendingFiles.reset();  // files attached before the first save (#796)
 
-        openModal('Enter Expense', `
+        openModal(onCard ? 'Card Charge' : 'Enter Expense', `
             <form id="expense-form" data-skip-to="#expense-lines" data-skip-text="Skip to the lines" onsubmit="ExpensesPage.save(event)" data-amount-form>
                 ${ScanHelper.scanRowHtml()}
                 <div class="form-grid">
@@ -116,7 +122,7 @@ const ExpensesPage = {
                         ${VendorQuickAdd.html(vendors, { id: 'expense-vendor', onchange: 'ExpensesPage.vendorSelected(this.value)' })}</div>
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${todayISO()}"></div>
-                    <div class="form-group"><label>Paid From *</label>
+                    <div class="form-group"><label>${onCard ? 'Card' : 'Paid From'} *</label>
                         <select name="paid_from_account_id" required>${paidFrom.map(acctOpt).join('')}</select></div>
                     <div class="form-group"><label title="What left the account; the lines below add up to it">Amount Paid *</label>
                         <input name="amount" class="money" type="number" step="any" required oninput="ExpensesPage.amountChanged()"></div>
@@ -145,6 +151,8 @@ const ExpensesPage = {
             </form>`, { wide: true, onClose: () => PendingFiles.discard() });
         const pf = document.querySelector('#expense-form [name="paid_from_account_id"]');
         if (pf && checking) pf.value = checking.id;
+        if (onCard) $('#expense-form button[type="submit"]').textContent = 'Save Charge';
+        if (typeof BillableDefault !== 'undefined') BillableDefault.attach(document.getElementById('expense-form'));
         ScanHelper.wire(ExpensesPage._applyScan, ExpensesPage._applyScanField, ExpensesPage._scanFieldTarget);
     },
 
@@ -226,7 +234,7 @@ const ExpensesPage = {
         const jobCell = jobs.length
             ? `<td><select class="line-job"><option value="">Same as header</option>${jobs.map(j => `<option value="${j.id}"${JobPicker.nest(j)}${l.job_id === j.id ? ' selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`).join('')}</select></td>`
             : '';
-        return `<tr>
+        return `<tr${line ? ' data-saved="1"' : ''}>
                 <td>${AccountQuickAdd.picker(`<select class="line-account" required><option value="">Choose...</option>${acctOpts}</select>`, 'expense')}</td>
                 <td><input class="line-desc" value="${escapeHtml(l.description || '')}"></td>
                 ${jobCell}${CostCodes.cellHtml('line-cost-code', l.cost_code_id)}${CostTypes.cellHtml('line-cost-type', l.cost_type)}${ExpensesPage.fundCellsHtml(l)}
@@ -247,6 +255,7 @@ const ExpensesPage = {
 
     addLine(line = null) {
         $('#expense-lines').insertAdjacentHTML('beforeend', ExpensesPage.lineHtml(line));
+        if (!line && typeof BillableDefault !== 'undefined') BillableDefault.follow($('#expense-form'));
         ExpensesPage.recalc();
     },
 
@@ -428,6 +437,7 @@ const ExpensesPage = {
             const result = await CheckNumberWarn.send(
                 q => API.post('/expenses' + (typeof Replace === 'undefined' ? '' : Replace.suffix(form)), body, q ? { query: q } : undefined), form.reference);
             if (!result) return;
+            if (ExpensesPage._onCard) ExpensesPage._lastCard = paidFrom;
             PendingFiles.saved();
             await ScanHelper.attachAfterSave('expense', result.id);
             if ((typeof Replace !== 'undefined' && Replace.replacing(form))) toastPosted(`Expense voided and replaced by expense #${result.id}`);

@@ -2075,6 +2075,11 @@ a:hover { text-decoration: underline; }
 /* The invoice form is a screen of its own: the window's full height too,
    its buttons at the foot, its fields four across where there is room, and
    the lines' Item and Description taking the width gained. */
+/* the address box of an invoice or an estimate: street, line 2, then city,
+   state and ZIP on one row */
+.bill-to input { display: block; width: 100%; margin-bottom: 4px; }
+.bill-to .bill-to-city { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 4px; }
+.bill-to .bill-to-city input { min-width: 0; margin-bottom: 0; }
 .modal.modal--full { display: flex; flex-direction: column; height: calc(100% - 6px); }
 .modal.modal--full > .modal-header { flex: none; }
 .modal.modal--full > #modal-body { flex: 1 0 auto; display: flex; flex-direction: column; }
