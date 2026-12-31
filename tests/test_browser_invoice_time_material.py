@@ -3,6 +3,7 @@ panel is Time and material: hours typed in at a rate, above the costs waiting
 on the job. Every name and amount is made up. Skipped where playwright or its
 Chromium is not installed."""
 
+import os
 import pytest
 
 pytest.importorskip("playwright.sync_api")
@@ -153,7 +154,7 @@ def test_hours_and_marked_up_costs_go_on_a_cost_plus_jobs_invoice(
         assert page.evaluate(ADD) is False
         assert page.evaluate(PROBLEM) == "Enter the hours worked, more than 0."
         page.fill("#tm-rows tr:nth-child(2) .tm-hours", "2")
-        _tick(page, "#jc-costs tr:nth-child(3) .jc-pick", False)
+        _tick(page, "#jc-costs tr:nth-child(4) .jc-pick", False)
         assert page.evaluate(ADD) is True
         assert [
             (r["desc"], r["rate"], len(r["costs"])) for r in page.evaluate(ROWS)
@@ -302,8 +303,8 @@ def test_a_cost_is_billed_on_the_item_its_memo_names(
         _pick(page, "#jc-item", top)
         assert page.evaluate(PROBLEM) == ""
         _pick(page, "#jc-item", "")
-        _tick(page, "#jc-costs tr:nth-child(3) .jc-pick", False)
         _tick(page, "#jc-costs tr:nth-child(4) .jc-pick", False)
+        _tick(page, "#jc-costs tr:nth-child(5) .jc-pick", False)
         assert page.evaluate(ADD) is True
         assert [r["desc"] for r in page.evaluate(ROWS)] == ["Wash the walls"]
         page.evaluate(SAVE)
@@ -335,7 +336,7 @@ def test_sub_labor_is_billed_at_the_rate_charged_not_the_rate_paid(
                 "bill_number": "SUB-2",
                 "lines": [
                     {**line, "quantity": 18, "rate": 20, "cost_type": "labor"},
-                    {**line, "quantity": 1, "rate": 80, "cost_type": "labor"},
+                    {**line, "quantity": 1, "rate": 180, "cost_type": "labor"},
                     {**line, "quantity": 2, "rate": 50, "cost_type": "material"},
                 ],
             },
@@ -352,19 +353,21 @@ def test_sub_labor_is_billed_at_the_rate_charged_not_the_rate_paid(
         _pick(page, "#jc-item", job["labor"])
         assert page.locator("#jc-costs .jc-hourly").count() == 2  # not material
         charge = "#jc-costs .jc-charge"
-        # no rate yet: at cost with the markup, as before
+        # no rate yet: at cost with the markup, and said
+        assert "2 labor lines have no rate" in page.inner_text("#jc-unpriced")
         assert page.locator(charge).all_inner_texts() == [
             "$396.00",
-            "$88.00",
+            "$198.00",
             "$110.00",
         ]
         page.fill("#tm-bill-rate", "45")
         assert page.locator(charge).all_inner_texts() == ["$810.00", "$0.00", "$110.00"]
+        assert page.locator("#jc-unpriced").is_hidden()
         # a lump sum has no hours to go by: asked for, never guessed
         assert page.evaluate(ADD) is False
         assert "Enter the hours for Bill SUB-2 line 2" in page.evaluate(PROBLEM)
-        page.fill("#jc-costs tr:nth-child(3) .jc-hours", "4")
-        page.fill("#jc-costs tr:nth-child(3) .jc-rate", "50")
+        page.fill("#jc-costs tr:nth-child(4) .jc-hours", "4")
+        page.fill("#jc-costs tr:nth-child(4) .jc-rate", "50")
         # the rate changed again: a line's own rate stays
         page.fill("#tm-bill-rate", "48")
         assert page.locator(charge).all_inner_texts() == [
@@ -436,7 +439,7 @@ def test_the_lines_go_on_under_titles_combined_and_in_whole_dollars(
         page.fill("#tm-bill-rate", "50")
         _pick(page, "#jc-item", job["labor"])
         assert page.locator("#jc-costs .jc-vague").count() == 1
-        page.fill("#jc-costs tr:nth-child(6) .jc-text", "Sample brush set")
+        page.fill("#jc-costs tr:nth-child(8) .jc-text", "Sample brush set")
         _tick(page, "#tidy-round", True)
         assert page.evaluate(ADD) is True
         assert [r["desc"] for r in page.evaluate(ROWS)] == [
@@ -485,5 +488,151 @@ def test_labor_added_later_goes_above_the_material_title(browser, company, job):
             "Framing review",
             "Site visit",
         ]
+    finally:
+        page.close()
+
+
+def test_ones_are_filled_in_and_a_line_takes_its_items_price_and_tag(
+    browser, company, job, client, seed_accounts
+):
+    """A quantity of 1 shows, an hour's work and a purchase alike; labor
+    with no rate typed starts at its item's price, which a rate typed at the
+    top replaces; and a "(QB item: ...)" note names the item and stays off
+    the invoice with the order number."""
+    paint = _ok(
+        company.post(
+            "/api/items",
+            json={"name": "SAMPLE PAINTS", "item_type": "product", "rate": 0},
+        )
+    )
+    vendor = _ok(company.post("/api/vendors", json={"name": "Sample sub"}))
+    line = {
+        "account_id": seed_accounts["6000"].id,
+        "job_id": job["part"],
+        "is_billable": True,
+        "quantity": 1,
+    }
+    _ok(
+        company.post(
+            "/api/bills",
+            json={
+                "vendor_id": vendor["id"],
+                "date": "2026-11-04",
+                "bill_number": "SUB-4",
+                "lines": [
+                    {
+                        **line,
+                        "rate": 17.5,
+                        "cost_type": "labor",
+                        "item_id": job["labor"],
+                        "description": "Moving",
+                    },
+                    {
+                        **line,
+                        "rate": 53.05,
+                        "cost_type": "material",
+                        "description": "Sample topcoat (order 1-22-3) "
+                        "(QB item: SAMPLE PAINTS)",
+                    },
+                ],
+            },
+        )
+    )
+    _terms(company, job["job"], contract_type="cost_plus")
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _new(page, handled, job, job["part"])
+        page.wait_for_function("() => InvoicesPage.jobCostsLeft().length === 2")
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        page.fill("#jc-markup", "0")
+        hours = "() => $$('#jc-costs .jc-hours').map(b => b.value)"
+        rates = "() => $$('#jc-costs .jc-rate').map(b => b.value)"
+        assert page.evaluate(hours) == ["1", "1"]
+        assert page.evaluate(rates) == ["55", ""]
+        page.fill("#tm-bill-rate", "50")
+        assert page.evaluate(rates) == ["50", ""]
+        page.fill("#tm-bill-rate", "")
+        assert page.evaluate(rates) == ["55", ""]
+        assert page.evaluate(ADD) is True
+        page.evaluate(SAVE)
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        lines = _invoice(client, job)["lines"]
+        assert [
+            (ln["description"], ln["item_id"], float(ln["amount"])) for ln in lines
+        ] == [
+            ("LABOR", None, 0),
+            ("Moving", job["labor"], 55),
+            ("MATERIAL", None, 0),
+            ("Sample topcoat", paint["id"], 53.05),
+        ]
+    finally:
+        page.close()
+
+
+def test_costs_are_grouped_as_labor_and_material_with_a_markup_from_settings(
+    browser, company, job, client, seed_accounts
+):
+    """Costs entered in a mixed order list under Labor then Material, each
+    with its own tick and subtotal, and the default markup in Settings starts
+    the material markup of a cost-plus job with no fee of its own."""
+    _ok(company.put("/api/settings", json={"job_cost_markup_pct": "20"}))
+    vendor = _ok(company.post("/api/vendors", json={"name": "Sample sub"}))
+    line = {
+        "account_id": seed_accounts["6000"].id,
+        "job_id": job["part"],
+        "is_billable": True,
+        "quantity": 1,
+        "item_id": job["labor"],
+    }
+    _ok(
+        company.post(
+            "/api/bills",
+            json={
+                "vendor_id": vendor["id"],
+                "date": "2026-11-05",
+                "bill_number": "SUB-5",
+                "lines": [
+                    {**line, "rate": r, "cost_type": kind, "description": words}
+                    for r, kind, words in (
+                        (10, "material", "Tape"),
+                        (20, "labor", "Sanding"),
+                        (30, "material", "Primer"),
+                        (25, "labor", "Priming"),
+                    )
+                ],
+            },
+        )
+    )
+    _terms(company, job["job"], contract_type="cost_plus")
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _new(page, handled, job, job["part"])
+        page.wait_for_function("() => InvoicesPage.jobCostsLeft().length === 4")
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        order = "() => $$('#jc-costs .jc-group th, #jc-costs .jc-text').map(e => e.value || e.textContent)"
+        assert page.evaluate(order) == [
+            "Labor",
+            "Sanding",
+            "Priming",
+            "Material",
+            "Tape",
+            "Primer",
+        ]
+        totals = "() => $$('#jc-costs .jc-group-total').map(e => e.textContent)"
+        assert page.input_value("#jc-markup") == "20"
+        # two hours at the item's 55; 40.00 of material and a fifth
+        assert page.evaluate(totals) == ["$110.00", "$48.00"]
+        heads = page.locator("#jc-costs .jc-group-pick")
+        _tick(page, "#jc-costs [data-group-head^=labor] .jc-group-pick", False)
+        assert page.evaluate(totals) == ["$0.00", "$48.00"]
+        assert "$48.00" in page.inner_text("#jc-total")
+        _tick(page, "#jc-costs tr:last-child .jc-pick", False)
+        assert not heads.nth(1).is_checked()
+        assert page.evaluate(totals) == ["$0.00", "$12.00"]
+        if os.environ.get("TM_SHOT"):
+            page.locator("#inv-job-costs").screenshot(path=os.environ["TM_SHOT"])
     finally:
         page.close()

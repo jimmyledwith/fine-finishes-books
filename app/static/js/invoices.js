@@ -1375,7 +1375,8 @@ const InvoicesPage = {
         const rate = InvoicesPage.billRate();
         const before = InvoicesPage._billRate || '';
         for (const box of $$('#tm-rows .tm-rate, #jc-costs .jc-hourly')) {
-            if (box.value === '' || box.value === before) box.value = rate;
+            // (data-item-rate: the price of the line's item, filled in for it)
+            if (box.value === '' || box.value === before || box.value === box.dataset.itemRate) box.value = rate || box.dataset.itemRate || '';
         }
         InvoicesPage._billRate = rate;
         InvoicesPage.jobCostProblem('');
@@ -1389,11 +1390,24 @@ const InvoicesPage = {
             || /\b(sub-?contract|labor|labour)/i.test(cost.account_name || '');
     },
 
-    // The hours on the bill. A quantity of 1 is a lump sum more often than
-    // an hour, so it is left to type; so are the hours of a cost part billed.
+    // The hours or the quantity on the bill, 1 where a purchase gives none.
+    // Work entered as 1 at LUMP_SUM or more is a price for the job, not an
+    // hour's pay, so its hours are left to type; so are those of a cost part
+    // billed.
+    LUMP_SUM: 100,
     costHours(cost) {
+        if (cost.left !== SalesLines.cents(cost.amount)) return '';
         const q = Number(cost.quantity) || 0;
-        return q > 0 && q !== 1 && cost.left === SalesLines.cents(cost.amount) ? String(q) : '';
+        if (!InvoicesPage.isLabor(cost)) return String(q > 0 ? q : 1);
+        return q > 0 && !(q === 1 && Number(cost.rate) >= InvoicesPage.LUMP_SUM) ? String(q) : '';
+    },
+
+    // What an hour of the work goes for: the rate charged last, or the
+    // price of the item it is billed on
+    hourlyHtml(cost, label) {
+        const item = InvoicesPage.costItem(cost).item;
+        const own = item && Number(item.rate) > 0 ? String(Number(item.rate)) : '';
+        return `<input class="jc-rate jc-hourly money" type="number" step="any" data-item-rate="${escapeHtml(own)}" value="${escapeHtml(InvoicesPage.billRates()[0] || own)}" aria-label="Hourly rate for ${label}" style="width:80px">`;
     },
 
     // What a cost-plus invoice says a cost was, to put right before it goes
@@ -1402,7 +1416,7 @@ const InvoicesPage = {
     costTextHtml(cost, label) {
         const text = InvoicesPage.costItem(cost).text.trim();
         const vague = !InvoicesPage.isLabor(cost) && (!text || /^(misc\b|miscellaneous|sundr(y|ies)|materials?$|supplies$|tools and small)/i.test(text));
-        return `<input class="jc-text" value="${escapeHtml(text)}" title="${escapeHtml(cost.description || '')}" aria-label="Description for ${label}" style="width:100%; min-width:180px;">${vague
+        return `<input class="jc-text" value="${escapeHtml(text)}" title="${escapeHtml(cost.description || '')}" aria-label="Description for ${label}" style="width:100%; min-width:320px;">${vague
             ? '<div class="jc-vague" style="color:var(--text-danger); font-size:11px;">Say what was bought, so the customer doesn\'t have to ask.</div>' : ''}`;
     },
 
@@ -1476,20 +1490,59 @@ const InvoicesPage = {
             && !(parseFloat(row.querySelector('.line-rate')?.value) || 0));
     },
 
+    // Labor, then material, each by the item it is billed on and its date
+    sortCosts(costs) {
+        const name = (c) => { const i = InvoicesPage.costItem(c).item; return i ? (i.path_name || i.name) : ''; };
+        return costs.map(c => ({ c, material: InvoicesPage.isLabor(c) ? 0 : 1, name: name(c) }))
+            // no item yet goes last, by the picker that has to name one
+            .sort((a, b) => a.material - b.material || !a.name - !b.name
+                || a.name.localeCompare(b.name) || String(a.c.date).localeCompare(String(b.c.date)))
+            .map(x => x.c);
+    },
+
+    // The heading over a job's labor or its material: a tick for all of it
+    // and what the ticked ones come to
+    costGroupHtml(kind, jobId, jobName) {
+        const title = kind === 'labor' ? 'Labor' : 'Material';
+        return `<tr class="jc-group" data-group-head="${kind}-${jobId}">
+            <td style="text-align:center"><input type="checkbox" class="jc-group-pick" aria-label="Bill all ${title.toLowerCase()} for ${escapeHtml(jobName || '')}" checked onchange="InvoicesPage.tickCostGroup('${kind}-${jobId}', this.checked)"></td>
+            <th scope="colgroup" colspan="11" style="text-align:left;">${title}</th>
+            <td class="amount jc-group-total" style="font-weight:bold;"></td></tr>`;
+    },
+    tickCostGroup(group, on) {
+        for (const box of $$(`#jc-costs tr[data-group="${group}"] .jc-pick`)) box.checked = on;
+        InvoicesPage.chargeAmounts();
+    },
+
     // What each ticked cost comes to for the customer, and all of them
     chargeAmounts() {
         const total = $('#jc-total');
         if (!total) return;
         const markup = Number($('#jc-markup').value) || 0;
-        let sum = 0;
+        const groups = {};
+        let sum = 0, unpriced = 0;
         for (const row of $$('#jc-costs tr[data-cost]')) {
             const rate = Number(row.querySelector('.jc-rate')?.value) || 0;
             const hours = Number(row.querySelector('.jc-hours')?.value) || 0;
             // (whole dollars, where ticked, are rounded as the lines go on)
             const charge = SalesLines.cents(rate > 0 ? hours * rate : (Number(row.querySelector('.jc-now').value) || 0) * (1 + markup / 100));
             row.querySelector('.jc-charge').textContent = formatCurrency(charge);
-            if (row.querySelector('.jc-pick').checked) sum += charge;
+            const each = row.querySelector('.jc-rate:not(.jc-hourly)');
+            if (each) each.placeholder = markup > 0 ? `cost + ${+markup.toFixed(2)}%` : 'at cost';
+            const group = groups[row.dataset.group] = groups[row.dataset.group] || { sum: 0, all: true };
+            if (!row.querySelector('.jc-pick').checked) { group.all = false; continue; }
+            group.sum += charge;
+            sum += charge;
+            if (row.querySelector('.jc-hourly') && !(rate > 0)) unpriced++;
         }
+        for (const head of $$('#jc-costs tr[data-group-head]')) {
+            const group = groups[head.dataset.groupHead];
+            head.querySelector('.jc-group-total').textContent = formatCurrency(SalesLines.cents(group.sum));
+            head.querySelector('.jc-group-pick').checked = group.all;
+        }
+        const warn = $('#jc-unpriced');
+        warn.hidden = !unpriced;
+        warn.textContent = unpriced ? `${unpriced} labor ${unpriced === 1 ? 'line has' : 'lines have'} no rate, and would be billed at what you paid. Type Your hourly rate at the top, or a rate on the line.` : '';
         total.textContent = `Ticked costs come to ${formatCurrency(SalesLines.cents(sum))} for the customer`;
     },
 
@@ -1609,7 +1662,11 @@ const InvoicesPage = {
     // never one: at quantity 1 the line would sell it from stock.
     // {item, text}: the item or null, and the memo without the job and item.
     costItem(cost) {
-        const text = cost.description || '';
+        // a purchase entered from a receipt can carry its item and order
+        // number at the end, "Topcoat (order 1-2) (QB item: PAINTS)": the
+        // item is read, and neither is for the customer
+        const tag = /\s*\(QB item:\s*(.*)\)\s*$/i.exec(cost.description || '');
+        const text = (cost.description || '').slice(0, tag ? tag.index : undefined).replace(/\s*\(order [\w-]+\)/gi, '').trim();
         const usable = (InvoicesPage._items || []).filter(i => !i.is_discount && !i.track_inventory);
         const own = cost.item_id && usable.find(i => i.id === cost.item_id);
         const at = text.lastIndexOf(' \u2014 ');
@@ -1625,8 +1682,9 @@ const InvoicesPage = {
             length = name.length;
         }
         const named = found.length === 1 ? found[0] : null;
+        const tagged = tag ? usable.filter(i => spell(i.path_name || i.name || '').toLowerCase() === tag[1].trim().toLowerCase()) : [];
         const done = named ? rest.slice(length).replace(/^ - /, '').trim() : '';
-        return { item: own || named, text: named ? (done || rest) : text };
+        return { item: own || named || (tagged.length === 1 ? tagged[0] : null), text: named ? (done || rest) : text };
     },
 
     openJobCosts() {
@@ -1646,14 +1704,16 @@ const InvoicesPage = {
             + items.map(i => `<option value="${i.id}"${ItemQuickAdd.nest(i)} ${String(i.id) === String(picked || '') ? 'selected' : ''}>${escapeHtml(ItemQuickAdd.label(i))}</option>`).join('');
         const jobs = [...new Set(costs.map(c => c.job_id))];
         const rows = jobs.map(jobId => {
-            const mine = costs.filter(c => c.job_id === jobId);
+            const mine = tm ? InvoicesPage.sortCosts(costs.filter(c => c.job_id === jobId)) : costs.filter(c => c.job_id === jobId);
             return `<tr><th scope="colgroup" colspan="${tm ? 13 : 10}" style="text-align:left; background:var(--gray-50);">${escapeHtml(mine[0].job_name)}</th></tr>`
-                + mine.map(c => {
+                + mine.map((c, n) => {
+                    const kind = InvoicesPage.isLabor(c) ? 'labor' : 'material';
+                    const first = tm && (!n || InvoicesPage.isLabor(mine[n - 1]) !== InvoicesPage.isLabor(c));
                     const key = InvoicesPage.jobCostKey(c);
                     const label = escapeHtml(c.label);
                     const on = InvoicesPage.costItem(c).item;
                     const doc = `${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim();
-                    return `<tr data-cost="${key}">
+                    return `${first ? InvoicesPage.costGroupHtml(kind, jobId, c.job_name) : ''}<tr data-cost="${key}"${tm ? ` data-group="${kind}-${jobId}"` : ''}>
                         <td style="text-align:center"><input type="checkbox" class="jc-pick" aria-label="Bill ${label}" checked></td>
                         <td>${escapeHtml(c.date)}</td>
                         <td>${escapeHtml(c.vendor_name || '')}</td>
@@ -1666,8 +1726,8 @@ const InvoicesPage = {
                         <td><input class="jc-now money" type="number" step="any" value="${c.left.toFixed(2)}" aria-label="Bill now for ${label}" style="width:100px"></td>
                         ${!tm ? '' : `<td><input class="jc-hours" type="number" step="any" value="${InvoicesPage.costHours(c)}" aria-label="${InvoicesPage.isLabor(c) ? 'Hours' : 'Quantity'} for ${label}" style="width:70px"></td>
                         <td>${InvoicesPage.isLabor(c)
-        ? `<input class="jc-rate jc-hourly money" type="number" step="any" value="${escapeHtml(InvoicesPage.billRates()[0] || '')}" aria-label="Hourly rate for ${label}" style="width:80px">`
-        : `<input class="jc-rate money" type="number" step="any" placeholder="at cost" aria-label="Price each for ${label}" style="width:80px">`}</td>
+        ? InvoicesPage.hourlyHtml(c, label)
+        : `<input class="jc-rate money" type="number" step="any" placeholder="at cost" aria-label="Price each for ${label}" style="width:95px">`}</td>
                         <td class="amount jc-charge"></td>`}
                     </tr>`;
                 }).join('');
@@ -1679,9 +1739,9 @@ const InvoicesPage = {
             ${none ? '<p class="hint" id="jc-none">No costs are waiting on this job. A bill or expense line shows here once it is on the job and marked Billable.</p>' : `
             ${tm ? '<p class="hint" style="margin:0 0 6px;">If a labor bill is ticked here, don\'t type the same hours above.</p>' : ''}
             <div class="form-grid">
-                <div class="form-group"><label for="jc-markup">Markup %</label>
+                <div class="form-group"><label for="jc-markup">${tm ? 'Material markup %' : 'Markup %'}</label>
                     <input id="jc-markup" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(markup)}"${tm ? ' oninput="InvoicesPage.chargeAmounts()"' : ''}>${tm ? `
-                    <div class="hint">For material at cost. A line with a rate of yours on it is not marked up.</div>` : ''}${tm && terms.feeAmount != null ? `
+                    <div class="hint">Added to material, and to any line with no rate of yours. Set the one it starts with in Settings, Bill job costs.</div>` : ''}${tm && terms.feeAmount != null ? `
                     <div class="hint">This job has a fixed fee of ${formatCurrency(terms.feeAmount)}. Bill it on a line of its own.</div>` : ''}</div>
                 <div class="form-group"><label for="jc-item">Bill on item</label>
                     <select id="jc-item" aria-describedby="jc-item-help" onchange="InvoicesPage.jobCostProblem('')">${itemOpts(cfg.item)}</select>
@@ -1700,7 +1760,7 @@ const InvoicesPage = {
                 <tbody id="jc-costs">${rows}</tbody>
             </table>
             </div>
-            ${tm ? '<p id="jc-total" style="margin:6px 0 0; text-align:right; font-weight:bold;"></p>' : ''}`}
+            ${tm ? '<p id="jc-total" style="margin:6px 0 0; text-align:right; font-weight:bold;"></p><p id="jc-unpriced" role="status" style="margin:2px 0 0; text-align:right; color:var(--text-danger);" hidden></p>' : ''}`}
             ${tm ? InvoicesPage.tidyHtml() : ''}
             <p id="jc-problem" role="alert" style="color:var(--text-danger); margin:6px 0 0 0;"></p>
             <div style="display:flex; gap:6px; margin-top:8px;">
