@@ -226,3 +226,157 @@ def test_a_job_with_no_terms_is_marked_cost_plus_from_the_form(
         assert page.evaluate(BUTTON)["hidden"] is True
     finally:
         page.close()
+
+
+def test_a_cost_is_billed_on_the_item_its_memo_names(
+    browser, company, job, client, seed_accounts
+):
+    """A sub's bill entered on an account names its item in the memo only:
+    no item is asked for, and the line reads what was done."""
+
+    def item(name, parent=None, **more):
+        body = {"name": name, "item_type": "service", "rate": 0, **more}
+        if parent:
+            body["parent_item_id"] = parent
+        return _ok(company.post("/api/items", json=body))["id"]
+
+    top = item("10 Coating")
+    outside = item("11 Outside", top)
+    clean = item("Clean", outside)
+    vendor = _ok(company.post("/api/vendors", json={"name": "Sample sub"}))
+    memos = [
+        "Lakeside owner:Lakeside \u2014 10 Coating:11 Outside:Clean - Wash the walls",
+        "Lakeside owner:Lakeside \u2014 10 Coating:11 Outside:Cleanup - Haul off",
+        "Sample primer",
+    ]
+    _ok(
+        company.post(
+            "/api/bills",
+            json={
+                "vendor_id": vendor["id"],
+                "date": "2026-11-04",
+                "bill_number": "SUB-1",
+                "lines": [
+                    {
+                        "description": memo,
+                        "account_id": seed_accounts["6000"].id,
+                        "quantity": 1,
+                        "rate": 100,
+                        "job_id": job["part"],
+                        "is_billable": True,
+                    }
+                    for memo in memos
+                ],
+            },
+        )
+    )
+    _terms(company, job["job"], contract_type="cost_plus")
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _new(page, handled, job, job["part"])
+        page.wait_for_function("() => InvoicesPage.jobCostsLeft().length === 3")
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        _pick(page, "#jc-item", "")
+        page.fill("#jc-markup", "0")
+        # "Cleanup" is no item, and is not taken for Clean
+        assert page.locator("#jc-costs .jc-on").all_inner_texts() == [
+            "10 Coating › 11 Outside › Clean",
+            "Item picked above",
+            "Item picked above",
+        ]
+        assert page.evaluate(ADD) is False
+        assert "SUB-1 line 2 has none of its own" in page.evaluate(PROBLEM)
+        # the message goes once an item is picked
+        _pick(page, "#jc-item", top)
+        assert page.evaluate(PROBLEM) == ""
+        _pick(page, "#jc-item", "")
+        _tick(page, "#jc-costs tr:nth-child(3) .jc-pick", False)
+        _tick(page, "#jc-costs tr:nth-child(4) .jc-pick", False)
+        assert page.evaluate(ADD) is True
+        assert [r["desc"] for r in page.evaluate(ROWS)] == [
+            "Sample sub, Bill SUB-1: Wash the walls"
+        ]
+        page.evaluate(SAVE)
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        assert [ln["item_id"] for ln in _invoice(client, job)["lines"]] == [clean]
+    finally:
+        page.close()
+
+
+def test_sub_labor_is_billed_at_the_rate_charged_not_the_rate_paid(
+    browser, company, job, client, seed_accounts
+):
+    """The hours come from the sub's bill, the rate is the company's own:
+    typed once, changed on a line, and offered again next time. The cost is
+    billed in full either way, and material keeps its markup."""
+    vendor = _ok(company.post("/api/vendors", json={"name": "Sample sub"}))
+    line = {
+        "account_id": seed_accounts["6000"].id,
+        "job_id": job["part"],
+        "is_billable": True,
+    }
+    _ok(
+        company.post(
+            "/api/bills",
+            json={
+                "vendor_id": vendor["id"],
+                "date": "2026-11-04",
+                "bill_number": "SUB-2",
+                "lines": [
+                    {**line, "quantity": 18, "rate": 20, "cost_type": "labor"},
+                    {**line, "quantity": 1, "rate": 80, "cost_type": "labor"},
+                    {**line, "quantity": 2, "rate": 50, "cost_type": "material"},
+                ],
+            },
+        )
+    )
+    _terms(company, job["job"], contract_type="cost_plus", fee_pct=10)
+    page, handled = _open(browser, company)
+    try:
+        _visit(page, handled, "#/invoices")
+        _new(page, handled, job, job["part"])
+        page.wait_for_function("() => InvoicesPage.jobCostsLeft().length === 3")
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        _pick(page, "#jc-item", job["labor"])
+        assert page.locator("#jc-costs .jc-rate").count() == 2  # not material
+        charge = "#jc-costs .jc-charge"
+        # no rate yet: at cost with the markup, as before
+        assert page.locator(charge).all_inner_texts() == [
+            "$396.00",
+            "$88.00",
+            "$110.00",
+        ]
+        page.fill("#tm-bill-rate", "45")
+        assert page.locator(charge).all_inner_texts() == ["$810.00", "$0.00", "$110.00"]
+        # a lump sum has no hours to go by: asked for, never guessed
+        assert page.evaluate(ADD) is False
+        assert "Enter the hours for Bill SUB-2 line 2" in page.evaluate(PROBLEM)
+        page.fill("#jc-costs tr:nth-child(3) .jc-hours", "4")
+        page.fill("#jc-costs tr:nth-child(3) .jc-rate", "50")
+        # the rate changed again: a line's own rate stays
+        page.fill("#tm-bill-rate", "48")
+        assert page.locator(charge).all_inner_texts() == [
+            "$864.00",
+            "$200.00",
+            "$110.00",
+        ]
+        assert "$1,174.00" in page.inner_text("#jc-total")
+        assert page.evaluate(ADD) is True
+        page.evaluate(SAVE)
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        inv = _invoice(client, job)
+        assert [
+            (float(ln["quantity"]), float(ln["rate"]), float(ln["amount"]))
+            for ln in inv["lines"]
+        ] == [(18, 48, 864), (4, 50, 200), (1, 110, 110)]
+        assert (
+            client.get(f"/api/jobs/{job['part']}/unbilled-costs").json()["count"] == 0
+        )
+        _new(page, handled, job, job["part"])
+        page.evaluate("() => InvoicesPage.openJobCosts()")
+        assert page.input_value("#tm-bill-rate") == "48"
+    finally:
+        page.close()
