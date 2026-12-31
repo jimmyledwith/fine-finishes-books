@@ -435,8 +435,11 @@ const InvoicesPage = {
             if (!l.item_name) return '';
             return l.item_code ? `${l.item_code} — ${l.item_name}` : l.item_name;
         };
-        let linesHtml = inv.lines.map(l =>
-            `<tr><td>${escapeHtml(itemLabel(l))}</td><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
+        // words with no item and no price: a title over the lines under it
+        const titled = (l) => l.description && !l.item_id && l.rate != null && !Number(l.rate) && !Number(l.amount);
+        let linesHtml = inv.lines.map(l => titled(l)
+            ? `<tr><td></td><td style="font-weight:bold">${escapeHtml(l.description)}</td><td class="amount"></td><td class="amount"></td><td class="amount"></td></tr>`
+            : `<tr><td>${escapeHtml(itemLabel(l))}</td><td>${escapeHtml(l.description || '')}</td><td class="amount">${l.quantity}</td>
              <td class="amount">${SalesLines.rate(l.rate, inv.currency)}</td><td class="amount">${money(l.amount)}</td></tr>`
         ).join('');
         // A pay application's invoice with no lines (#751, #815): name what it
@@ -1371,7 +1374,7 @@ const InvoicesPage = {
     billRateChanged() {
         const rate = InvoicesPage.billRate();
         const before = InvoicesPage._billRate || '';
-        for (const box of $$('#tm-rows .tm-rate, #jc-costs .jc-rate')) {
+        for (const box of $$('#tm-rows .tm-rate, #jc-costs .jc-hourly')) {
             if (box.value === '' || box.value === before) box.value = rate;
         }
         InvoicesPage._billRate = rate;
@@ -1393,6 +1396,86 @@ const InvoicesPage = {
         return q > 0 && q !== 1 && cost.left === SalesLines.cents(cost.amount) ? String(q) : '';
     },
 
+    // What a cost-plus invoice says a cost was, to put right before it goes
+    // on. One that names no more than a kind of thing ("Miscellaneous
+    // Material") is pointed at: the customer will ask what it was.
+    costTextHtml(cost, label) {
+        const text = InvoicesPage.costItem(cost).text.trim();
+        const vague = !InvoicesPage.isLabor(cost) && (!text || /^(misc\b|miscellaneous|sundr(y|ies)|materials?$|supplies$|tools and small)/i.test(text));
+        return `<input class="jc-text" value="${escapeHtml(text)}" title="${escapeHtml(cost.description || '')}" aria-label="Description for ${label}" style="width:100%; min-width:180px;">${vague
+            ? '<div class="jc-vague" style="color:var(--text-danger); font-size:11px;">Say what was bought, so the customer doesn\'t have to ask.</div>' : ''}`;
+    },
+
+    // How the lines go on the invoice, as last ticked on this computer
+    _tidy: [
+        ['titles', 'Labor and Material titles', true],
+        ['merge', 'Combine lines that match', true],
+        ['round', 'Round material to whole dollars', false],
+    ],
+    _tidyKey(name) { return InvoicesPage._timeItemKey().replace('time_item', `tidy_${name}`); },
+    tidyHtml() {
+        return `<div role="group" aria-label="How the lines go on the invoice" style="display:flex; flex-wrap:wrap; gap:16px; margin-top:8px;">${InvoicesPage._tidy.map(([name, words, on]) => {
+            let kept = null;
+            try { kept = localStorage.getItem(InvoicesPage._tidyKey(name)); } catch (e) { /* as it comes */ }
+            return `<label style="font-weight:normal;"><input type="checkbox" id="tidy-${name}" style="width:auto;" ${(kept === null ? on : kept === '1') ? 'checked' : ''}> ${words}</label>`;
+        }).join('')}</div>`;
+    },
+    tidyChoices() {
+        const out = {};
+        for (const [name] of InvoicesPage._tidy) {
+            const box = $(`#tidy-${name}`);
+            out[name] = !!(box && box.checked);
+            if (!box) continue;
+            try { localStorage.setItem(InvoicesPage._tidyKey(name), box.checked ? '1' : '0'); } catch (e) { /* asked again */ }
+        }
+        return out;
+    },
+
+    // A quantity and a price each that come to exactly `total`; where no
+    // price to 4 places does, one at the total.
+    priced(quantity, total) {
+        const each = Math.round(total / quantity * 10000) / 10000;
+        return SalesLines.cents(quantity * each) === total ? { quantity, rate: each } : { quantity: 1, rate: total };
+    },
+
+    // The same work on the same item at the same rate, or the same thing
+    // bought twice, as one line: hours and quantities added up, and every
+    // cost it stands for still named on it, so each counts as billed.
+    // `hourly` lines keep their rate; the others come to their costs.
+    tidyLines(lines, { merge, round }) {
+        const out = [];
+        const words = (s) => s.replace(/\s+/g, ' ').trim();
+        const byKey = {};
+        for (const line of lines) {
+            const key = JSON.stringify([line.item_id, line.job_id, line.cost_code_id, line.cost_type, line.hourly ? line.rate : null,
+                line.hourly ? '' : words(line.description).toLowerCase()]);
+            const same = merge && byKey[key];
+            if (!same) {
+                out.push(byKey[key] = { ...line, said: [words(line.description)] });
+                continue;
+            }
+            same.quantity = Math.round((same.quantity + line.quantity) * 10000) / 10000;
+            same.total = SalesLines.cents(same.total + line.total);
+            same.billed_costs = [...same.billed_costs, ...line.billed_costs];
+            if (!same.said.some(s => s.toLowerCase() === words(line.description).toLowerCase())) same.said.push(words(line.description));
+        }
+        for (const line of out) {
+            line.description = line.said.join(', ');
+            if (line.hourly) continue;
+            // never rounded away to nothing
+            const total = round && !line.labor && Math.round(line.total) > 0 ? Math.round(line.total) : line.total;
+            Object.assign(line, InvoicesPage.priced(line.quantity, total));
+        }
+        return out;
+    },
+
+    // The title's row on the form: words, no item and no price
+    titleRow(words) {
+        return $$('#inv-lines tr').find(row => !ItemQuickAdd.itemId(row.querySelector('.line-item'))
+            && (row.querySelector('.line-desc')?.value || '').trim().toUpperCase() === words
+            && !(parseFloat(row.querySelector('.line-rate')?.value) || 0));
+    },
+
     // What each ticked cost comes to for the customer, and all of them
     chargeAmounts() {
         const total = $('#jc-total');
@@ -1402,6 +1485,7 @@ const InvoicesPage = {
         for (const row of $$('#jc-costs tr[data-cost]')) {
             const rate = Number(row.querySelector('.jc-rate')?.value) || 0;
             const hours = Number(row.querySelector('.jc-hours')?.value) || 0;
+            // (whole dollars, where ticked, are rounded as the lines go on)
             const charge = SalesLines.cents(rate > 0 ? hours * rate : (Number(row.querySelector('.jc-now').value) || 0) * (1 + markup / 100));
             row.querySelector('.jc-charge').textContent = formatCurrency(charge);
             if (row.querySelector('.jc-pick').checked) sum += charge;
@@ -1575,13 +1659,15 @@ const InvoicesPage = {
                         <td>${escapeHtml(c.vendor_name || '')}</td>
                         <td>${escapeHtml(doc)}</td>
                         <td>${escapeHtml(c.account_name || '')}</td>
-                        <td>${escapeHtml(c.description || '')}</td>
+                        <td>${tm ? InvoicesPage.costTextHtml(c, label) : escapeHtml(c.description || '')}</td>
                         <td class="jc-on">${escapeHtml(on ? (on.path_name || on.name) : 'Item picked above')}</td>
                         <td class="amount">${formatCurrency(c.amount)}</td>
                         <td class="amount">${formatCurrency(SalesLines.cents(c.amount - c.left))}</td>
                         <td><input class="jc-now money" type="number" step="any" value="${c.left.toFixed(2)}" aria-label="Bill now for ${label}" style="width:100px"></td>
-                        ${!tm ? '' : `${InvoicesPage.isLabor(c) ? `<td><input class="jc-hours" type="number" step="any" value="${InvoicesPage.costHours(c)}" aria-label="Hours for ${label}" style="width:70px"></td>
-                        <td><input class="jc-rate money" type="number" step="any" value="${escapeHtml(InvoicesPage.billRates()[0] || '')}" aria-label="Hourly rate for ${label}" style="width:80px"></td>` : '<td></td><td></td>'}
+                        ${!tm ? '' : `<td><input class="jc-hours" type="number" step="any" value="${InvoicesPage.costHours(c)}" aria-label="${InvoicesPage.isLabor(c) ? 'Hours' : 'Quantity'} for ${label}" style="width:70px"></td>
+                        <td>${InvoicesPage.isLabor(c)
+        ? `<input class="jc-rate jc-hourly money" type="number" step="any" value="${escapeHtml(InvoicesPage.billRates()[0] || '')}" aria-label="Hourly rate for ${label}" style="width:80px">`
+        : `<input class="jc-rate money" type="number" step="any" placeholder="at cost" aria-label="Price each for ${label}" style="width:80px">`}</td>
                         <td class="amount jc-charge"></td>`}
                     </tr>`;
                 }).join('');
@@ -1595,7 +1681,7 @@ const InvoicesPage = {
             <div class="form-grid">
                 <div class="form-group"><label for="jc-markup">Markup %</label>
                     <input id="jc-markup" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(markup)}"${tm ? ' oninput="InvoicesPage.chargeAmounts()"' : ''}>${tm ? `
-                    <div class="hint">For material. A line with your hourly rate on it is not marked up.</div>` : ''}${tm && terms.feeAmount != null ? `
+                    <div class="hint">For material at cost. A line with a rate of yours on it is not marked up.</div>` : ''}${tm && terms.feeAmount != null ? `
                     <div class="hint">This job has a fixed fee of ${formatCurrency(terms.feeAmount)}. Bill it on a line of its own.</div>` : ''}</div>
                 <div class="form-group"><label for="jc-item">Bill on item</label>
                     <select id="jc-item" aria-describedby="jc-item-help" onchange="InvoicesPage.jobCostProblem('')">${itemOpts(cfg.item)}</select>
@@ -1608,13 +1694,14 @@ const InvoicesPage = {
             <div style="overflow-x:auto;"${tm ? ' oninput="InvoicesPage.chargeAmounts()" onchange="InvoicesPage.chargeAmounts()"' : ''}>
             <table class="line-items-table">
                 <thead><tr>
-                    <th scope="col"${tm ? ' class="jc-all"' : ''}>${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;" checked onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th><th scope="col">Billed on item</th>
-                    <th scope="col" class="col-amount">Cost</th><th scope="col" class="col-amount">Billed</th><th scope="col" class="col-amount">${tm ? 'Cost to bill' : 'Bill now'}</th>${tm ? '<th scope="col">Hours</th><th scope="col">Your rate</th><th scope="col" class="col-amount">Charge</th>' : ''}
+                    <th scope="col"${tm ? ' class="jc-all"' : ''}>${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;" checked onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">${tm ? 'Description on the invoice' : 'Memo'}</th><th scope="col">Billed on item</th>
+                    <th scope="col" class="col-amount">Cost</th><th scope="col" class="col-amount">Billed</th><th scope="col" class="col-amount">${tm ? 'Cost to bill' : 'Bill now'}</th>${tm ? '<th scope="col">Hours or qty</th><th scope="col">Your rate</th><th scope="col" class="col-amount">Charge</th>' : ''}
                 </tr></thead>
                 <tbody id="jc-costs">${rows}</tbody>
             </table>
             </div>
             ${tm ? '<p id="jc-total" style="margin:6px 0 0; text-align:right; font-weight:bold;"></p>' : ''}`}
+            ${tm ? InvoicesPage.tidyHtml() : ''}
             <p id="jc-problem" role="alert" style="color:var(--text-danger); margin:6px 0 0 0;"></p>
             <div style="display:flex; gap:6px; margin-top:8px;">
                 <button type="button" class="btn btn-sm btn-primary" id="jc-add" onclick="InvoicesPage.addJobCosts()">${tm ? 'Add to invoice' : 'Add selected costs'}</button>
@@ -1676,6 +1763,7 @@ const InvoicesPage = {
         const ownLine = some && $('#jc-own-line').checked && markup > 0;
         const item = some ? $('#jc-item').value : '';
         const markupItem = some ? $('#jc-markup-item').value : '';
+        const tm = !!$('#tm-rows');
         const picked = [];
         for (const row of $$('#jc-costs tr[data-cost]')) {
             if (!row.querySelector('.jc-pick').checked) continue;
@@ -1701,9 +1789,9 @@ const InvoicesPage = {
                 return InvoicesPage.jobCostProblem(`${cost.label}: hours and rate can't be less than 0.`, rate < 0 ? rateBox : hoursBox);
             }
             if (rate > 0 && !hours) {
-                return InvoicesPage.jobCostProblem(`Enter the hours for ${cost.label}, or clear its rate to bill it at cost.`, hoursBox);
+                return InvoicesPage.jobCostProblem(`Enter the ${InvoicesPage.isLabor(cost) ? 'hours' : 'quantity'} for ${cost.label}, or clear its rate to bill it at cost.`, hoursBox);
             }
-            picked.push({ cost, now, on, hours, rate });
+            picked.push({ cost, now, on, hours, rate, text: (row.querySelector('.jc-text')?.value || '').trim() });
         }
         const timed = InvoicesPage.timeRows().length > 0;
         if (!picked.length && !timed) {
@@ -1718,16 +1806,20 @@ const InvoicesPage = {
         // picked by hand (SalesLines.fillFromItem); an exempt customer's is
         // held off by TaxExempt.enforce in recalc.
         const taxable = (id) => !byId[String(id)] || byId[String(id)].is_taxable !== false;
-        const lines = picked.map(({ cost, now, on, hours, rate }) => {
+        let lines = picked.map(({ cost, now, on, hours, rate, text }) => {
             const doc = `${cost.source === 'bill' ? 'Bill' : 'Expense'} ${cost.number || ''}`.trim();
             const what = [cost.vendor_name, doc].filter(Boolean).join(', ');
             const itemId = on.item ? on.item.id : parseInt(item);
+            const labor = tm && InvoicesPage.isLabor(cost);
+            const total = ownLine ? now : SalesLines.cents(now * (1 + markup / 100));
             return {
+                // for tidyLines: who was paid stays off a cost-plus invoice
+                labor, hourly: tm && rate > 0, total: rate ? SalesLines.cents(hours * rate) : total,
                 item_id: itemId,
                 is_taxable: taxable(itemId),
-                description: on.text ? `${what}: ${on.text}` : what,
-                quantity: rate ? hours : 1,
-                rate: rate || (ownLine ? now : SalesLines.cents(now * (1 + markup / 100))),
+                description: tm ? (text || (labor ? 'Labor' : 'Material')) : (on.text ? `${what}: ${on.text}` : what),
+                quantity: tm && (rate || now === cost.left) ? (hours || 1) : 1,
+                rate: rate || total,
                 job_id: cost.job_id,
                 cost_code_id: cost.cost_code_id,
                 cost_type: cost.cost_type,
@@ -1739,6 +1831,8 @@ const InvoicesPage = {
                 }],
             };
         });
+        const tidy = InvoicesPage.tidyChoices();
+        if (tm) lines = InvoicesPage.tidyLines(lines, tidy);
         if (ownLine) {
             // one markup line per job, after that job's costs
             const marked = picked.filter(p => !p.rate);
@@ -1756,7 +1850,9 @@ const InvoicesPage = {
         }
         const hours = InvoicesPage.timeLines(taxable);
         if (!hours) return false;
+        hours.forEach(line => { line.labor = true; });
         lines.unshift(...hours);
+        if (tm) lines = [...lines.filter(l => l.labor), ...lines.filter(l => !l.labor)];
         InvoicesPage.rememberBillRate(InvoicesPage.billRate());
         const tbody = $('#inv-lines');
         // the empty line a new invoice starts with gives way to the costs
@@ -1767,10 +1863,20 @@ const InvoicesPage = {
             if (empty) row.remove();
         }
         let first = null;
-        for (const line of lines) {
+        const put = (line, before) => {
             const idx = InvoicesPage.lineCount++;
-            tbody.insertAdjacentHTML('beforeend', InvoicesPage.lineRowHtml(idx, line, InvoicesPage._items));
-            first = first || tbody.lastElementChild;
+            const html = InvoicesPage.lineRowHtml(idx, line, InvoicesPage._items);
+            if (before) before.insertAdjacentHTML('beforebegin', html);
+            else tbody.insertAdjacentHTML('beforeend', html);
+            return before ? before.previousElementSibling : tbody.lastElementChild;
+        };
+        for (const line of lines) {
+            // labor goes above a Material title already there
+            const below = tm && line.labor ? InvoicesPage.titleRow('MATERIAL') : null;
+            const title = line.labor ? 'LABOR' : 'MATERIAL';
+            if (tidy.titles && !InvoicesPage.titleRow(title)) put({ description: title, quantity: 1, rate: 0, is_taxable: false }, below);
+            const row = put(line, below);
+            first = first || row;
         }
         InvoicesPage.recalc();
         InvoicesPage.closeJobCosts(false);

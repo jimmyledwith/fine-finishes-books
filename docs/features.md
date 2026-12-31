@@ -1325,6 +1325,12 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
     item, as when the item is picked by hand. A line that bills a cost
     shows a *job cost* badge, and is never on a stock item (at quantity 1
     it would sell one from stock; the save refuses it).
+  - **On a cost-plus job** the panel is **Time and material to bill**: labor
+    at hours times the rate charged, each description editable before it
+    goes on (who was paid is left off), and, each as ticked, LABOR and
+    MATERIAL titles, matching lines combined with their hours, quantities
+    and costs added up, and material rounded to whole dollars. A line of
+    words with no item and no price prints as a title, on any invoice.
   - **What a cost is.** A bill line's cost is what the bill posted for it:
     its amount and its share of the bill's tax, the figure the job's ledger
     carries. An expense line's cost is its amount.

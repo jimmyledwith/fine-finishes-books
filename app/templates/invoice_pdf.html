@@ -201,12 +201,15 @@
             {#- a long last line: its end opens the group (W-187) #}
             {%- set cut = loop.last and not rl and long_last %}
             {%- set d_head, d_end = line_cut(line.description) if cut else (line.description or '', '') %}
-            {%- set untaxed %}{% if inv.tax_amount and not line.is_taxable and not nonprofit %} <span style="font-size:8px;color:#666;">(non-taxable)</span>{% endif %}{% endset %}
+            {#- words with no item and no price are a title over the lines
+                under it ("LABOR"): no quantity, rate or amount beside it #}
+            {%- set titled = line.description and not line.item_id and not line.rate and not line.amount %}
+            {%- set untaxed %}{% if not titled and inv.tax_amount and not line.is_taxable and not nonprofit %} <span style="font-size:8px;color:#666;">(non-taxable)</span>{% endif %}{% endset %}
             <tr{% if loop.index is even or cut %} class="{{ ['alt' if loop.index is even, 'row-head' if cut, 'joined' if d_end] | select | join(' ') }}"{% endif %}{% if cut %} data-last-line{% endif %}>
-                <td>{{ d_head | desc }}{% if not d_end %}{{ untaxed }}{% endif %}</td>
-                <td class="r">{{ line.quantity | qty }}</td>
-                <td class="r">{{ line.rate | rate(cur) }}</td>
-                <td class="r">{{ line.amount | currency(cur) }}</td>
+                <td>{% if titled %}<strong>{{ d_head | desc }}</strong>{% else %}{{ d_head | desc }}{% endif %}{% if not d_end %}{{ untaxed }}{% endif %}</td>
+                <td class="r">{% if not titled %}{{ line.quantity | qty }}{% endif %}</td>
+                <td class="r">{% if not titled %}{{ line.rate | rate(cur) }}{% endif %}</td>
+                <td class="r">{% if not titled %}{{ line.amount | currency(cur) }}{% endif %}</td>
             </tr>
             {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end"><td>{{ d_end | desc }}{% if d_end %}{{ untaxed }}{% endif %}</td><td colspan="3"></td></tr>{% endif %}
         {% endfor %}
