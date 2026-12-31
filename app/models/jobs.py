@@ -181,6 +181,12 @@ class Job(Base):
         return tuple(j.name.lower() for j in self.lineage)
 
     @property
+    def billing_terms(self) -> "Job | None":
+        """The job whose contract says how this one is billed: itself, or
+        the nearest job above it with a contract type. None when none has."""
+        return next((j for j in reversed(self.lineage) if j.contract_type), None)
+
+    @property
     def full_name(self) -> str:
         """ "Customer: Job" — how QuickBooks migrants expect to see it."""
         cust = self.customer.name if self.customer else ""
