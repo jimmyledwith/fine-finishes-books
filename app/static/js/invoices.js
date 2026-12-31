@@ -1057,7 +1057,7 @@ const InvoicesPage = {
                     <button type="submit" class="btn btn-primary" data-invoice-logo-action${id ? '' : ' aria-describedby="inv-create-note"'}>Save ${InvoicesPage.saveNoun(pledgeOn)}</button>
                     ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(InvoicesPage.noun(pledgeOn))}
                 </div>
-            </form>`, { fill: true, onClose: () => PendingFiles.discard() });
+            </form>`, { fill: true, full: true, onClose: () => PendingFiles.discard() });
         if (!id && inv.customer_id) InvoicesPage.customerSelected(inv.customer_id);
         // the Tax exempt switch follows a change of job (#864)
         TaxExempt.watchJob($('#invoice-form'), () => InvoicesPage.recalc());
@@ -1333,7 +1333,7 @@ const InvoicesPage = {
             }
             InvoicesPage.showJobCostCount();
             $('#inv-add-job-costs')?.focus();
-            toast('Job set to cost-plus. Its fee is on the job\'s Contract tab.');
+            toast(Terms.text("Job set to cost-plus. Its fee is on the job's Contract tab."));
         } catch (err) { toast(err.message, 'error'); }
     },
 
@@ -1503,7 +1503,7 @@ const InvoicesPage = {
             </div>
             <table class="line-items-table">
                 <thead><tr>
-                    <th scope="col">${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;" checked onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>
+                    <th scope="col"${tm ? ' class="jc-all"' : ''}>${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;" checked onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>
                     <th scope="col" class="col-amount">Cost</th><th scope="col" class="col-amount">Billed</th><th scope="col" class="col-amount">Bill now</th>
                 </tr></thead>
                 <tbody id="jc-costs">${rows}</tbody>
