@@ -574,7 +574,7 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
         db.query(Estimate.id).filter(Estimate.estimate_number == given).first()
     ):
         raise HTTPException(
-            status_code=409, detail=f"Estimate #{given} is already in the books."
+            status_code=409, detail=said("Estimate #{} is already in the books.", given)
         )
 
     estimate = None
@@ -620,7 +620,7 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
             if given:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Estimate #{given} is already in the books.",
+                    detail=said("Estimate #{} is already in the books.", given),
                 ) from e
             last_err = e
             estimate = None
