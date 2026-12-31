@@ -1320,7 +1320,8 @@ All read endpoints accept `?period=month|quarter|year` (or `mtd/qtd/ytd`; `year`
     a cost is taken off later. **Add selected costs** (the same words in
     every company type) makes one line per cost,
     on the cost's job, with its cost code and type, on the bill line's own
-    item or the one picked under **Bill on item**; its Tax box follows that
+    item, the item its memo names ("Customer:Job — Item:Subitem - work
+    done") or the one picked under **Bill on item**; its Tax box follows that
     item, as when the item is picked by hand. A line that bills a cost
     shows a *job cost* badge, and is never on a stock item (at quantity 1
     it would sell one from stock; the save refuses it).

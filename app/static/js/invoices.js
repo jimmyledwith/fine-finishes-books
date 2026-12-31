@@ -1347,13 +1347,81 @@ const InvoicesPage = {
         try { return localStorage.getItem(InvoicesPage._timeItemKey()) || ''; } catch (e) { return ''; }
     },
 
+    // The hourly rates charged before, the last one first, kept on this
+    // computer per company
+    _billRatesKey() { return InvoicesPage._timeItemKey().replace('time_item', 'bill_rates'); },
+    billRates() {
+        try {
+            const list = JSON.parse(localStorage.getItem(InvoicesPage._billRatesKey()) || '[]');
+            return Array.isArray(list) ? list.map(String).filter(r => Number(r) > 0) : [];
+        } catch (e) { return []; }
+    },
+    rememberBillRate(rate) {
+        if (!(Number(rate) > 0)) return;
+        const list = [String(Number(rate)), ...InvoicesPage.billRates().filter(r => Number(r) !== Number(rate))];
+        try { localStorage.setItem(InvoicesPage._billRatesKey(), JSON.stringify(list.slice(0, 12))); } catch (e) { /* typed again next time */ }
+    },
+    billRate() {
+        const v = $('#tm-bill-rate')?.value || '';
+        return Number(v) > 0 ? v : '';
+    },
+
+    // A new hourly rate goes into every labor line and typed hour left
+    // blank or still at the one before; a line's own rate stays.
+    billRateChanged() {
+        const rate = InvoicesPage.billRate();
+        const before = InvoicesPage._billRate || '';
+        for (const box of $$('#tm-rows .tm-rate, #jc-costs .jc-rate')) {
+            if (box.value === '' || box.value === before) box.value = rate;
+        }
+        InvoicesPage._billRate = rate;
+        InvoicesPage.jobCostProblem('');
+        InvoicesPage.timeAmounts();
+        InvoicesPage.chargeAmounts();
+    },
+
+    // A cost that is somebody's work, so it can be billed by the hour
+    isLabor(cost) {
+        return ['labor', 'subcontract'].includes(cost.cost_type)
+            || /\b(sub-?contract|labor|labour)/i.test(cost.account_name || '');
+    },
+
+    // The hours on the bill. A quantity of 1 is a lump sum more often than
+    // an hour, so it is left to type; so are the hours of a cost part billed.
+    costHours(cost) {
+        const q = Number(cost.quantity) || 0;
+        return q > 0 && q !== 1 && cost.left === SalesLines.cents(cost.amount) ? String(q) : '';
+    },
+
+    // What each ticked cost comes to for the customer, and all of them
+    chargeAmounts() {
+        const total = $('#jc-total');
+        if (!total) return;
+        const markup = Number($('#jc-markup').value) || 0;
+        let sum = 0;
+        for (const row of $$('#jc-costs tr[data-cost]')) {
+            const rate = Number(row.querySelector('.jc-rate')?.value) || 0;
+            const hours = Number(row.querySelector('.jc-hours')?.value) || 0;
+            const charge = SalesLines.cents(rate > 0 ? hours * rate : (Number(row.querySelector('.jc-now').value) || 0) * (1 + markup / 100));
+            row.querySelector('.jc-charge').textContent = formatCurrency(charge);
+            if (row.querySelector('.jc-pick').checked) sum += charge;
+        }
+        total.textContent = `Ticked costs come to ${formatCurrency(SalesLines.cents(sum))} for the customer`;
+    },
+
     timeSectionHtml(itemOpts) {
         return `
+            <div class="form-grid">
+                <div class="form-group"><label for="tm-bill-rate">Your hourly rate</label>
+                    <input type="number" class="money" id="tm-bill-rate" step="any" list="tm-rates" aria-describedby="tm-bill-rate-help" value="${escapeHtml(InvoicesPage.billRates()[0] || '')}" oninput="InvoicesPage.billRateChanged()">
+                    <datalist id="tm-rates">${InvoicesPage.billRates().map(r => `<option value="${escapeHtml(r)}"></option>`).join('')}</datalist>
+                    <div class="hint" id="tm-bill-rate-help">What you charge the customer per hour, not what you pay. Type any rate, or pick one you used before. It fills every labor line below, and each line can still have its own.</div></div>
+            </div>
             <h4 style="margin:0 0 6px; font-size:13px;">Time</h4>
             <div class="form-grid">
                 <div class="form-group"><label for="tm-item">Bill time on item</label>
                     <select id="tm-item" aria-describedby="tm-item-help" onchange="InvoicesPage.timeItemChosen()">${itemOpts}</select>
-                    <div class="hint" id="tm-item-help">The item's price fills in the rate. Hours are billed at that rate, with no markup added.</div></div>
+                    <div class="hint" id="tm-item-help">Only for hours you type here. Hours are billed at their rate, with no markup added.</div></div>
             </div>
             <table class="line-items-table" id="tm-table">
                 <thead><tr>
@@ -1372,7 +1440,7 @@ const InvoicesPage = {
         if (!tbody) return;
         const last = tbody.lastElementChild;
         const date = last ? last.querySelector('.tm-day').value : todayISO();
-        const rate = last ? last.querySelector('.tm-rate').value : InvoicesPage.timeItemRate();
+        const rate = last ? last.querySelector('.tm-rate').value : (InvoicesPage.billRate() || InvoicesPage.timeItemRate());
         tbody.insertAdjacentHTML('beforeend', `<tr>
             <td><input type="date" class="tm-day" aria-label="Date worked" value="${escapeHtml(date)}"></td>
             <td><input class="tm-desc" aria-label="Work done" placeholder="Who, and what they did"></td>
@@ -1398,6 +1466,8 @@ const InvoicesPage = {
     // The item's price goes into every rate left blank, or still at the
     // price of the item picked before; a rate typed by hand stays.
     timeItemChosen() {
+        InvoicesPage.jobCostProblem('');
+        if (InvoicesPage.billRate()) return;  // the hourly rate goes first
         const rate = InvoicesPage.timeItemRate();
         const before = InvoicesPage._timeRate || '';
         for (const box of $$('#tm-rows .tm-rate')) {
@@ -1447,6 +1517,34 @@ const InvoicesPage = {
         return lines;
     },
 
+    // The item a cost is billed on without asking: its bill line's own, or
+    // the one its memo names. A line entered on an account keeps its item in
+    // the memo only, "Customer:Job \u2014 Item:Subitem - what was done", so the
+    // part after the dash is read against the item list: the whole item name,
+    // the longest that fits, and none when two items share it. A stock item is
+    // never one: at quantity 1 the line would sell it from stock.
+    // {item, text}: the item or null, and the memo without the job and item.
+    costItem(cost) {
+        const text = cost.description || '';
+        const usable = (InvoicesPage._items || []).filter(i => !i.is_discount && !i.track_inventory);
+        const own = cost.item_id && usable.find(i => i.id === cost.item_id);
+        const at = text.lastIndexOf(' \u2014 ');
+        const rest = at < 0 ? '' : text.slice(at + 3).trim();
+        // the list writes "Exterior \u203a Trim", a memo "Exterior:Trim"
+        const spell = (name) => name.split(Outline.SEP).join(':').trim();
+        const low = rest.toLowerCase();
+        let found = [], length = 0;
+        for (const i of usable) {
+            const name = spell(i.path_name || i.name || '').toLowerCase();
+            if (!name || name.length < length || !(low === name || low.startsWith(`${name} - `))) continue;
+            found = name.length > length ? [i] : [...found, i];
+            length = name.length;
+        }
+        const named = found.length === 1 ? found[0] : null;
+        const done = named ? rest.slice(length).replace(/^ - /, '').trim() : '';
+        return { item: own || named, text: named ? (done || rest) : text };
+    },
+
     openJobCosts() {
         const panel = $('#inv-job-costs');
         const btn = $('#inv-add-job-costs');
@@ -1465,10 +1563,11 @@ const InvoicesPage = {
         const jobs = [...new Set(costs.map(c => c.job_id))];
         const rows = jobs.map(jobId => {
             const mine = costs.filter(c => c.job_id === jobId);
-            return `<tr><th scope="colgroup" colspan="9" style="text-align:left; background:var(--gray-50);">${escapeHtml(mine[0].job_name)}</th></tr>`
+            return `<tr><th scope="colgroup" colspan="${tm ? 13 : 10}" style="text-align:left; background:var(--gray-50);">${escapeHtml(mine[0].job_name)}</th></tr>`
                 + mine.map(c => {
                     const key = InvoicesPage.jobCostKey(c);
                     const label = escapeHtml(c.label);
+                    const on = InvoicesPage.costItem(c).item;
                     const doc = `${c.source === 'bill' ? 'Bill' : 'Expense'} ${c.number || ''}`.trim();
                     return `<tr data-cost="${key}">
                         <td style="text-align:center"><input type="checkbox" class="jc-pick" aria-label="Bill ${label}" checked></td>
@@ -1477,9 +1576,13 @@ const InvoicesPage = {
                         <td>${escapeHtml(doc)}</td>
                         <td>${escapeHtml(c.account_name || '')}</td>
                         <td>${escapeHtml(c.description || '')}</td>
+                        <td class="jc-on">${escapeHtml(on ? (on.path_name || on.name) : 'Item picked above')}</td>
                         <td class="amount">${formatCurrency(c.amount)}</td>
                         <td class="amount">${formatCurrency(SalesLines.cents(c.amount - c.left))}</td>
                         <td><input class="jc-now money" type="number" step="any" value="${c.left.toFixed(2)}" aria-label="Bill now for ${label}" style="width:100px"></td>
+                        ${!tm ? '' : `${InvoicesPage.isLabor(c) ? `<td><input class="jc-hours" type="number" step="any" value="${InvoicesPage.costHours(c)}" aria-label="Hours for ${label}" style="width:70px"></td>
+                        <td><input class="jc-rate money" type="number" step="any" value="${escapeHtml(InvoicesPage.billRates()[0] || '')}" aria-label="Hourly rate for ${label}" style="width:80px"></td>` : '<td></td><td></td>'}
+                        <td class="amount jc-charge"></td>`}
                     </tr>`;
                 }).join('');
         }).join('');
@@ -1491,23 +1594,27 @@ const InvoicesPage = {
             ${tm ? '<p class="hint" style="margin:0 0 6px;">If a labor bill is ticked here, don\'t type the same hours above.</p>' : ''}
             <div class="form-grid">
                 <div class="form-group"><label for="jc-markup">Markup %</label>
-                    <input id="jc-markup" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(markup)}">${tm && terms.feeAmount != null ? `
+                    <input id="jc-markup" type="number" step="0.0001" min="0" max="999.9999" value="${escapeHtml(markup)}"${tm ? ' oninput="InvoicesPage.chargeAmounts()"' : ''}>${tm ? `
+                    <div class="hint">For material. A line with your hourly rate on it is not marked up.</div>` : ''}${tm && terms.feeAmount != null ? `
                     <div class="hint">This job has a fixed fee of ${formatCurrency(terms.feeAmount)}. Bill it on a line of its own.</div>` : ''}</div>
                 <div class="form-group"><label for="jc-item">Bill on item</label>
-                    <select id="jc-item" aria-describedby="jc-item-help">${itemOpts(cfg.item)}</select>
-                    <div class="hint" id="jc-item-help">A cost whose bill line has an item of its own is billed on that item.</div></div>
+                    <select id="jc-item" aria-describedby="jc-item-help" onchange="InvoicesPage.jobCostProblem('')">${itemOpts(cfg.item)}</select>
+                    <div class="hint" id="jc-item-help">Only for costs with no item of their own. The list shows which those are.</div></div>
                 <div class="form-group"><label style="font-weight:normal;"><input type="checkbox" id="jc-own-line" aria-describedby="jc-own-line-help" onchange="InvoicesPage.jobCostOwnLine()"> Markup on its own line</label>
                     <div class="hint" id="jc-own-line-help">${escapeHtml(Terms.text("Off, the markup is in each line's rate. On, the costs go on at cost and one markup line is added per job; that line is yours to change if a cost is taken off later."))}</div></div>
                 <div class="form-group" id="jc-markup-item-group" hidden><label for="jc-markup-item">Item for markup</label>
-                    <select id="jc-markup-item">${itemOpts(cfg.markupItem)}</select></div>
+                    <select id="jc-markup-item" onchange="InvoicesPage.jobCostProblem('')">${itemOpts(cfg.markupItem)}</select></div>
             </div>
+            <div style="overflow-x:auto;"${tm ? ' oninput="InvoicesPage.chargeAmounts()" onchange="InvoicesPage.chargeAmounts()"' : ''}>
             <table class="line-items-table">
                 <thead><tr>
-                    <th scope="col"${tm ? ' class="jc-all"' : ''}>${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;" checked onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th>
-                    <th scope="col" class="col-amount">Cost</th><th scope="col" class="col-amount">Billed</th><th scope="col" class="col-amount">Bill now</th>
+                    <th scope="col"${tm ? ' class="jc-all"' : ''}>${tm ? '<label style="white-space:nowrap;"><input type="checkbox" id="jc-all" style="width:auto;" checked onchange="InvoicesPage.tickAllCosts(this.checked)"> All</label>' : 'Bill'}</th><th scope="col">Date</th><th scope="col">Vendor</th><th scope="col">Document</th><th scope="col">Account</th><th scope="col">Memo</th><th scope="col">Billed on item</th>
+                    <th scope="col" class="col-amount">Cost</th><th scope="col" class="col-amount">Billed</th><th scope="col" class="col-amount">${tm ? 'Cost to bill' : 'Bill now'}</th>${tm ? '<th scope="col">Hours</th><th scope="col">Your rate</th><th scope="col" class="col-amount">Charge</th>' : ''}
                 </tr></thead>
                 <tbody id="jc-costs">${rows}</tbody>
-            </table>`}
+            </table>
+            </div>
+            ${tm ? '<p id="jc-total" style="margin:6px 0 0; text-align:right; font-weight:bold;"></p>' : ''}`}
             <p id="jc-problem" role="alert" style="color:var(--text-danger); margin:6px 0 0 0;"></p>
             <div style="display:flex; gap:6px; margin-top:8px;">
                 <button type="button" class="btn btn-sm btn-primary" id="jc-add" onclick="InvoicesPage.addJobCosts()">${tm ? 'Add to invoice' : 'Add selected costs'}</button>
@@ -1517,7 +1624,9 @@ const InvoicesPage = {
         InvoicesPage._timeRate = tm ? InvoicesPage.timeItemRate() : '';
         if (tm) {
             $('#inv-job-costs-h').textContent = 'Time and material to bill';
+            InvoicesPage._billRate = InvoicesPage.billRate();
             InvoicesPage.addTimeRow(false);
+            InvoicesPage.chargeAmounts();
         }
         if (btn) btn.setAttribute('aria-expanded', 'true');
         $('#inv-job-costs-h').focus();
@@ -1525,6 +1634,7 @@ const InvoicesPage = {
 
     tickAllCosts(on) {
         for (const box of $$('#jc-costs .jc-pick')) box.checked = on;
+        InvoicesPage.chargeAmounts();
     },
 
     jobCostOwnLine() {
@@ -1578,17 +1688,29 @@ const InvoicesPage = {
             if (now > cost.left) {
                 return InvoicesPage.jobCostProblem(`${cost.label} has ${formatCurrency(cost.left)} left to bill.`, field);
             }
-            if (!cost.item_id && !item) {
-                return InvoicesPage.jobCostProblem('Pick the item to bill these costs on.', $('#jc-item'));
+            const on = InvoicesPage.costItem(cost);
+            if (!on.item && !item) {
+                return InvoicesPage.jobCostProblem(`Pick an item under Bill on item: ${cost.label} has none of its own.`, $('#jc-item'));
             }
-            picked.push({ cost, now });
+            // by the hour at the rate charged, or at cost with the markup
+            const rateBox = row.querySelector('.jc-rate');
+            const rate = Number(rateBox?.value) || 0;
+            const hoursBox = row.querySelector('.jc-hours');
+            const hours = Number(hoursBox?.value) || 0;
+            if (rateBox && (rate < 0 || hours < 0)) {
+                return InvoicesPage.jobCostProblem(`${cost.label}: hours and rate can't be less than 0.`, rate < 0 ? rateBox : hoursBox);
+            }
+            if (rate > 0 && !hours) {
+                return InvoicesPage.jobCostProblem(`Enter the hours for ${cost.label}, or clear its rate to bill it at cost.`, hoursBox);
+            }
+            picked.push({ cost, now, on, hours, rate });
         }
         const timed = InvoicesPage.timeRows().length > 0;
         if (!picked.length && !timed) {
             if ($('#tm-rows')) return InvoicesPage.jobCostProblem(some ? 'Enter some hours, or tick a cost to bill.' : 'Enter some hours to bill.', $('#tm-rows .tm-hours'));
             return InvoicesPage.jobCostProblem('Tick at least one cost to bill.', $('#jc-costs .jc-pick'));
         }
-        if (ownLine && picked.length && !markupItem) {
+        if (ownLine && picked.some(p => !p.rate) && !markupItem) {
             return InvoicesPage.jobCostProblem('Pick the item the markup line goes on.', $('#jc-markup-item'));
         }
         const byId = Object.fromEntries((InvoicesPage._items || []).map(i => [String(i.id), i]));
@@ -1596,18 +1718,16 @@ const InvoicesPage = {
         // picked by hand (SalesLines.fillFromItem); an exempt customer's is
         // held off by TaxExempt.enforce in recalc.
         const taxable = (id) => !byId[String(id)] || byId[String(id)].is_taxable !== false;
-        const lines = picked.map(({ cost, now }) => {
+        const lines = picked.map(({ cost, now, on, hours, rate }) => {
             const doc = `${cost.source === 'bill' ? 'Bill' : 'Expense'} ${cost.number || ''}`.trim();
             const what = [cost.vendor_name, doc].filter(Boolean).join(', ');
-            // the bill line's own item when it is still on the list
-            const own = cost.item_id && byId[String(cost.item_id)] && !byId[String(cost.item_id)].track_inventory;
-            const itemId = own ? cost.item_id : (item ? parseInt(item) : '');
+            const itemId = on.item ? on.item.id : parseInt(item);
             return {
                 item_id: itemId,
                 is_taxable: taxable(itemId),
-                description: cost.description ? `${what}: ${cost.description}` : what,
-                quantity: 1,
-                rate: ownLine ? now : SalesLines.cents(now * (1 + markup / 100)),
+                description: on.text ? `${what}: ${on.text}` : what,
+                quantity: rate ? hours : 1,
+                rate: rate || (ownLine ? now : SalesLines.cents(now * (1 + markup / 100))),
                 job_id: cost.job_id,
                 cost_code_id: cost.cost_code_id,
                 cost_type: cost.cost_type,
@@ -1615,17 +1735,15 @@ const InvoicesPage = {
                     bill_line_id: cost.bill_line_id,
                     transaction_line_id: cost.transaction_line_id,
                     amount: now.toFixed(2),
-                    markup_pct: markup,
+                    markup_pct: rate ? 0 : markup,
                 }],
             };
         });
-        if (lines.some(l => !l.item_id)) {
-            return InvoicesPage.jobCostProblem('Pick the item to bill these costs on.', $('#jc-item'));
-        }
         if (ownLine) {
             // one markup line per job, after that job's costs
-            for (const jobId of [...new Set(picked.map(p => p.cost.job_id))]) {
-                const atCost = picked.filter(p => p.cost.job_id === jobId).reduce((sum, p) => sum + p.now, 0);
+            const marked = picked.filter(p => !p.rate);
+            for (const jobId of [...new Set(marked.map(p => p.cost.job_id))]) {
+                const atCost = marked.filter(p => p.cost.job_id === jobId).reduce((sum, p) => sum + p.now, 0);
                 lines.push({
                     item_id: parseInt(markupItem),
                     is_taxable: taxable(markupItem),
@@ -1639,6 +1757,7 @@ const InvoicesPage = {
         const hours = InvoicesPage.timeLines(taxable);
         if (!hours) return false;
         lines.unshift(...hours);
+        InvoicesPage.rememberBillRate(InvoicesPage.billRate());
         const tbody = $('#inv-lines');
         // the empty line a new invoice starts with gives way to the costs
         for (const row of $$('#inv-lines tr')) {

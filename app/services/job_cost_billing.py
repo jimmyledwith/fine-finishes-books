@@ -275,6 +275,9 @@ def cost_rows(
                 "cost_code_id": ln.cost_code_id,
                 "cost_type": ln.cost_type,
                 "item_id": ln.item_id,
+                # what the bill was entered at: a sub's hours and pay rate
+                "quantity": ln.quantity,
+                "rate": ln.rate,
                 "amount": amount,
                 "billed": done,
                 "unbilled": _q(amount - done),
@@ -328,6 +331,8 @@ def cost_rows(
                 "cost_code_id": ln.cost_code_id,
                 "cost_type": ln.cost_type,
                 "item_id": None,
+                "quantity": None,
+                "rate": None,
                 "amount": amount,
                 "billed": done,
                 "unbilled": _q(amount - done),
