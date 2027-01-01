@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.models.contacts import Customer, Vendor
-from app.models.items import Item, ItemType
+from app.models.items import ESTIMATING_UNITS, Item, ItemType
 from app.schemas.contacts import CustomerCreate, VendorCreate
 from app.services.csv_export import strip_formula_guard
 
@@ -75,6 +75,8 @@ ITEM_COLUMNS: dict[str, tuple[str, ...]] = {
     "Cost": ("Unit Cost", "Purchase Cost"),
     "Income Account": ("Income Account Number", "Account"),
     "Negative Price": (),
+    "Estimating Rate": ("Estimate Rate",),
+    "Estimating Unit": ("Estimate Unit",),
 }
 CUSTOMER_COLUMNS: dict[str, tuple[str, ...]] = {
     # Donor: a nonprofit's list, as its screens name customers
@@ -543,6 +545,7 @@ def import_items(db: Session, csv_text: str) -> dict:
     # (True/False) or as a spreadsheet says yes: the item is a discount or
     # concession, and a line on it may carry a negative price.
     yes = {"true", "yes", "y", "1", "x"}
+    units = {u.lower(): u for u in ESTIMATING_UNITS}
 
     for i, row in enumerate(_read_rows(reader, headers), start=2):
         try:
@@ -559,8 +562,23 @@ def import_items(db: Session, csv_text: str) -> dict:
                 continue
 
             rate, cost = _amount(row, "Rate"), _amount(row, "Cost")
+            # blank is not set, which is not 0: an estimate uses Rate
+            estimating = (
+                _amount(row, "Estimating Rate")
+                if _cell(row, "Estimating Rate")
+                else Decimal("0")
+            )
             bad = next(
-                (k for k, v in (("Rate", rate), ("Cost", cost)) if v is None), None
+                (
+                    k
+                    for k, v in (
+                        ("Rate", rate),
+                        ("Cost", cost),
+                        ("Estimating Rate", estimating),
+                    )
+                    if v is None or (k == "Estimating Rate" and v < 0)
+                ),
+                None,
             )
             if bad:
                 # named as the file heads it ("Price", "Unit Cost")
@@ -606,6 +624,12 @@ def import_items(db: Session, csv_text: str) -> dict:
                     description=row.get("Description") or "",
                     income_account_id=income_account_id,
                     rate=rate,
+                    estimating_rate=(
+                        estimating if _cell(row, "Estimating Rate") else None
+                    ),
+                    estimating_unit=units.get(
+                        (_cell(row, "Estimating Unit") or "").lower()
+                    ),
                     cost=cost,
                     allows_negative_price=(row.get("Negative Price") or "")
                     .strip()

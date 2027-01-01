@@ -369,7 +369,7 @@ _MONEY_FIELDS = {
     "fair_value_amount",
 }
 # A unit price: kept to four places and shown with as many as it has (B7)
-_RATE_FIELDS = {"rate", "unit_cost"}
+_RATE_FIELDS = {"rate", "unit_cost", "estimating_rate"}
 # Field names in words; a vocabulary key where the company may say it its way
 _FIELD_WORDS = {
     # said as changed, never with a value (the snapshot holds none, #1654)
@@ -391,6 +391,8 @@ _FIELD_WORDS = {
     "amount": "Amount",
     "quantity": "Quantity",
     "rate": "Rate",
+    "estimating_rate": "Estimating rate",
+    "estimating_unit": "Estimating unit",
     "debit": "Debit",
     "credit": "Credit",
     "status": "Status",

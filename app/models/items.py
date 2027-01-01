@@ -46,6 +46,11 @@ class ItemType(str, enum.Enum):
 TRACKABLE_ITEM_TYPES = (ItemType.PRODUCT, ItemType.MATERIAL)
 
 
+# What an estimating rate is per: square foot, linear foot, each, hour, or a
+# flat price for the lot
+ESTIMATING_UNITS = ("SF", "LF", "EA", "HR", "flat")
+
+
 class MovementType(str, enum.Enum):
     """Reason for an inventory movement row."""
 
@@ -70,7 +75,11 @@ class Item(Base):
     code = Column(String(50), nullable=True, unique=True, index=True)
     item_type = Column(Enum(ItemType), nullable=False)
     description = Column(Text, nullable=True)
-    rate = Column(Numeric(17, 4), default=0)  # unit price, to 4 places
+    rate = Column(Numeric(17, 4), default=0)  # billing rate, to 4 places
+    # What an estimate is priced at, and per what (ESTIMATING_UNITS). None
+    # is not set: an estimate line uses the billing rate. 0 is a price.
+    estimating_rate = Column(Numeric(17, 4), nullable=True)
+    estimating_unit = Column(String(8), nullable=True)
     cost = Column(
         Numeric(17, 4), default=0
     )  # standard/last cost; weighted avg lives in `avg_cost`

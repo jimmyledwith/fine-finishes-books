@@ -55,6 +55,7 @@ from app.services.tax_exemption import (
 )
 from app.models.estimates import Estimate, EstimateLine, EstimateStatus
 from app.models.invoices import Invoice, InvoiceLine
+from app.models.items import Item
 from app.models.contacts import Customer
 from app.models.job_costing import JobBudget
 from app.models.jobs import Job, SovLine
@@ -176,6 +177,25 @@ _FROZEN_ON_SETTLE = {
 
 def _customer_bill_to(customer) -> dict:
     return {f"bill_{k}": getattr(customer, f"bill_{k}", None) for k in _ADDRESS_PARTS}
+
+
+def price_from_items(db: Session, lines) -> None:
+    """A new line on an item sent with no rate (and no cost to price it
+    from) takes the item's estimating rate, or its billing rate when it has
+    none, as the form fills it in; and the estimating unit when none is
+    sent. A rate sent, 0 included, is the line's."""
+    for line in lines:
+        sent = line.model_fields_set
+        if line.item_id is None or line.unit_cost is not None:
+            continue
+        item = db.get(Item, line.item_id)
+        if item is None:
+            continue
+        if "rate" not in sent and "amount" not in sent:
+            own = item.estimating_rate
+            line.rate = own if own is not None else item.rate or Decimal("0")
+        if "unit" not in sent and item.estimating_unit:
+            line.unit = item.estimating_unit
 
 
 def _sent_bill_to(data) -> dict:
@@ -526,6 +546,8 @@ def create_estimate(data: EstimateCreate, db: Session = Depends(get_db)):
     contact = attention.for_new(db, customer, data.contact_id)
     # The job, on the header or a line, is this customer's (NEW-36).
     refuse_other_customers_jobs(db, customer.id, data.job_id, data.lines, "estimate")
+
+    price_from_items(db, data.lines)
 
     cust_id = customer.id
     # The estimate is addressed to the customer, as an invoice is; it was
