@@ -105,7 +105,8 @@ def test_try_a_sample_company_makes_henry_browns_books_in_a_file_of_their_own(
 
             tb = trial_balance(
                 start_date=None,
-                end_date=None,
+                # the whole year: early in one, most of it is still ahead
+                end_date=date(date.today().year, 12, 31),
                 db=s,
                 exclude_adjusting=False,
                 basis="accrual",

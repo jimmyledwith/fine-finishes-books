@@ -85,7 +85,12 @@ def test_one_zip_holds_every_report_and_each_equals_the_standalone_one(
     # the agings carry their totals; the audit log names the changes
     assert "Accounts Receivable Aging" in inside("ar-aging_2026-12-31.csv")
     assert inside("ar-aging_2026-12-31.csv").splitlines()[-1].startswith("Total,")
-    audit = inside("audit-log_2026-01-01_2026-12-31.csv")
+    # (made today, whatever the year, so read over a range that has today)
+    wide = client.get(
+        "/api/reports/accountants-package?start_date=2026-01-01&end_date=2099-12-31"
+    )
+    with zipfile.ZipFile(io.BytesIO(wide.content)) as later:
+        audit = later.read("audit-log_2026-01-01_2099-12-31.csv").decode("utf-8-sig")
     assert "customer 1 (Salt & Pine Catering)" in audit
     assert "journal entry" in audit and "admin" in audit
 

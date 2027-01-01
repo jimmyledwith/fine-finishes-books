@@ -291,7 +291,7 @@ const ItemsPage = {
                         <input name="rate" type="number" step="0.0001" value="${item.rate}"></div>
                     <div class="form-group"><label>Estimating rate ${hint('What a new estimate line is priced at. Blank, the estimate uses the billing rate; 0 is a price of nothing. Estimates already saved keep the rates they have.', 'Estimating rate')}</label>
                         <div style="display:flex; gap:6px;">
-                            <input name="estimating_rate" class="money" type="number" step="0.0001" placeholder="Same as billing" value="${item.estimating_rate == null ? '' : Number(item.estimating_rate)}" style="flex:1 1 0%; min-width:0;">
+                            <input name="estimating_rate" type="number" step="0.0001" placeholder="Same as billing" value="${item.estimating_rate == null ? '' : Number(item.estimating_rate)}" style="flex:1 1 0%; min-width:0;">
                             <select name="estimating_unit" data-no-search aria-label="Estimating rate per" style="width:auto;"><option value="">per...</option>${ItemsPage.UNITS.map(([v, label]) => `<option value="${v}"${item.estimating_unit === v ? ' selected' : ''}>${label}</option>`).join('')}</select></div></div>
                     <div class="form-group"><label>Cost</label>
                         <input name="cost" type="number" step="0.0001" value="${item.cost}"></div>

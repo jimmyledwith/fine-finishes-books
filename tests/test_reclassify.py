@@ -341,7 +341,8 @@ def test_the_closing_date_holds_and_the_password_opens_it(
     # the Closing Date Exceptions report lists the lines the move changed
     report = _ok(
         client.get(
-            "/api/reports/closing-date-exceptions?start_date=2026-01-01&end_date=2026-12-31"
+            # the move is made today, whatever the year
+            "/api/reports/closing-date-exceptions?start_date=2026-01-01&end_date=2099-12-31"
         )
     )
     assert report["count"] == 1

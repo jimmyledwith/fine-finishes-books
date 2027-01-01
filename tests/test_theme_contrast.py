@@ -45,6 +45,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
+from datetime import date
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -405,7 +406,35 @@ def new_page(browser, **kwargs):
     """`browser.new_page(...)`, as a Linux browser."""
     page = browser.new_page(**kwargs)
     page.add_init_script(LINUX_PLATFORM)
+    if PAGE_TODAY:
+        page.clock.set_system_time(PAGE_TODAY)
     return page
+
+
+# The day a page opened by new_page thinks it is, or None for the real one.
+# The sample books are dated in 2026, and a report or a history opens on this
+# year, so the tests that read them there ask for a day in it (in_2026).
+PAGE_TODAY = None
+
+
+class _DayIn2026(date):
+    @classmethod
+    def today(cls):
+        return date(2026, 12, 31)
+
+
+@pytest.fixture
+def in_2026(monkeypatch):
+    """Today is December 31, 2026, in the page and where the server picks
+    this year for a list (the journal, a vendor's payment history)."""
+    from app.routes import journal, vendors
+
+    monkeypatch.setattr(journal, "date_type", _DayIn2026)
+    monkeypatch.setattr(vendors, "date", _DayIn2026)
+    global PAGE_TODAY
+    PAGE_TODAY = "2026-12-31T12:00:00"
+    yield
+    PAGE_TODAY = None
 
 
 def _platform(page, platform):

@@ -39,6 +39,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     new_page,
     company_fixture,
     settle,
+    in_2026,
 )
 from tests.splash import NO_SPLASH  # noqa: E402
 
@@ -588,6 +589,7 @@ def test_the_class_p_and_l_saves_with_its_class_and_reopens(
         page.close()
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_the_unclassified_card_is_the_uncategorized_column_of_the_grid(
     browser, company, divisions
 ):
@@ -771,6 +773,7 @@ def test_choosing_columns_says_filtered_and_rides_on_the_address_and_exports(
 # ── R13: P&L by Job ──────────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_p_and_l_by_job_is_the_grid_by_job_and_a_heading_opens_the_job_on_its_dates(
     browser, company, books, divisions
 ):

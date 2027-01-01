@@ -155,14 +155,14 @@ def test_balance_sheet_trend_balances_every_month(client, db_session, seed_accou
         debit_account_id=asset_id,
         credit_account_id=equity_id,
         amount="5000.00",
-        when=date(today.year, 1, 10),
+        when=min(today, date(today.year, 1, 10)),
     )
     _post(
         db_session,
         debit_account_id=asset_id,
         credit_account_id=liab_id,
         amount="2000.00",
-        when=date(today.year, 1, 15),
+        when=min(today, date(today.year, 1, 15)),
     )
     _post(
         db_session,
