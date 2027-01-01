@@ -18,6 +18,8 @@ const ExpensesPage = {
             <div class="page-header">
                 <h2>Expenses</h2>
                 <button class="btn btn-primary" ${App.shortcutAttrs('E', 'Enter Expense')} onclick="ExpensesPage.showForm()">+ Enter Expense</button>
+                <button class="btn btn-secondary" data-write onclick="ExpensesPage.showForm(null, { check: true })">Write Check</button>
+                <button class="btn btn-secondary" onclick="BillsPage.showPrintChecks()">Print Checks</button>
             </div>`;
 
         if (expenses.length === 0) {
@@ -87,8 +89,9 @@ const ExpensesPage = {
     },
 
     // `card`: the front page's Card Charge, the same form over the company's
-    // credit cards, starting on the one used last
-    async showForm(keepPaidFromId, { card = false } = {}) {
+    // credit cards, starting on the one used last. `check`: Write Check, the
+    // same form laid out as a check on a bank account.
+    async showForm(keepPaidFromId, { card = false, check = false } = {}) {
         const [vendors, accounts] = await Promise.all([
             API.get('/vendors?active_only=true'),
             API.get('/accounts'),
@@ -108,16 +111,18 @@ const ExpensesPage = {
         const allPaidFrom = ExpensesPage.paidFromAccounts(accounts, keepPaidFromId);
         const cards = card ? allPaidFrom.filter(a => a.bank_kind === 'credit_card') : [];
         const onCard = cards.length > 0;
-        const paidFrom = onCard ? cards : allPaidFrom;
+        const banks = check ? allPaidFrom.filter(a => a.bank_kind === 'bank') : [];
+        if (check && !banks.length) { toast('There is no bank account to write a check on', 'error'); return; }
+        const paidFrom = check ? banks : onCard ? cards : allPaidFrom;
         ExpensesPage._onCard = onCard;
         const acctOpt = a => `<option value="${a.id}">${accountLabel(a)}${a.is_active === false ? ' (inactive)' : ''}</option>`;
-        const checking = (onCard && cards.find(a => a.id === ExpensesPage._lastCard)) || ExpensesPage.startPaidFrom(paidFrom, App.settings);
+        const checking = check ? await ExpensesPage._checkAccount(banks) : (onCard && cards.find(a => a.id === ExpensesPage._lastCard)) || ExpensesPage.startPaidFrom(paidFrom, App.settings);
         PendingFiles.reset();  // files attached before the first save (#796)
 
-        openModal(onCard ? 'Card Charge' : 'Enter Expense', `
+        openModal(check ? 'Write Check' : onCard ? 'Card Charge' : 'Enter Expense', `
             <form id="expense-form" data-skip-to="#expense-lines" data-skip-text="Skip to the lines" onsubmit="ExpensesPage.save(event)" data-amount-form>
                 ${ScanHelper.scanRowHtml()}
-                <div class="form-grid">
+                ${check ? ExpensesPage._checkFaceHtml(vendors, paidFrom.map(acctOpt).join(''), classGroup + jobGroup) : `<div class="form-grid">
                     <div class="form-group"><label>Vendor *</label>
                         ${VendorQuickAdd.html(vendors, { id: 'expense-vendor', onchange: 'ExpensesPage.vendorSelected(this.value)' })}</div>
                     <div class="form-group"><label>Date *</label>
@@ -131,7 +136,7 @@ const ExpensesPage = {
                     ${classGroup}${jobGroup}
                     <div class="form-group full-width"><label>Memo</label>
                         <textarea name="memo"></textarea></div>
-                </div>
+                </div>`}
                 <h3 style="margin:12px 0 8px;font-size:14px;">Lines</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table expense-lines-table">
                     <thead><tr><th scope="col" title="Where the line is recorded">Account *</th><th scope="col">Memo</th>${ExpensesPage.jobHeadHtml()}${CostCodes.headHtml()}${CostTypes.headHtml()}${Nonprofit.headHtml()}<th scope="col" title="${Terms.text("Billable to the job's customer")}">Bill?</th><th scope="col" class="col-amount">Amount</th><th scope="col"></th></tr></thead>
@@ -152,8 +157,136 @@ const ExpensesPage = {
         const pf = document.querySelector('#expense-form [name="paid_from_account_id"]');
         if (pf && checking) pf.value = checking.id;
         if (onCard) $('#expense-form button[type="submit"]').textContent = 'Save Charge';
+        if (check) ExpensesPage._startCheck();
         if (typeof BillableDefault !== 'undefined') BillableDefault.attach(document.getElementById('expense-form'));
         ScanHelper.wire(ExpensesPage._applyScan, ExpensesPage._applyScanField, ExpensesPage._scanFieldTarget);
+    },
+
+    // ── Write Check ─────────────────────────────────────────────────────
+    // An expense paid by check, on a form laid out as the check: the number,
+    // the date, who it is to, the amount in figures and in words, the memo.
+    // Print later leaves TO_PRINT in place of the number (the server's
+    // check_numbers.TO_PRINT), and Print Checks lists it with the bill checks.
+    TO_PRINT: 'To print',
+
+    // The account checks were last written on (kept on this computer), else
+    // the usual pay-from account, else the one with check numbers already
+    async _checkAccount(banks) {
+        let last = '';
+        try { last = localStorage.getItem(ExpensesPage._checkKey()) || ''; } catch (e) { /* none */ }
+        const usual = (typeof PayFromAccounts !== 'undefined') ? PayFromAccounts.startId(banks, App.settings) : '';
+        const known = banks.find(a => String(a.id) === last) || banks.find(a => String(a.id) === String(usual));
+        if (known) return known;
+        for (const a of banks) {
+            if (await ExpensesPage._nextCheck(a.id) !== '1001') return a;
+        }
+        return ExpensesPage.startPaidFrom(banks, App.settings);
+    },
+    _checkKey() {
+        let company = '';
+        try { company = localStorage.getItem('slowbooks_company') || ''; } catch (e) { /* none */ }
+        return `slowbooks_check_account:${company}`;
+    },
+    async _nextCheck(accountId) {
+        try { return (await API.get(`/checks/unprinted?bank_account_id=${accountId}`)).next_check_number || ''; } catch (e) { return ''; }
+    },
+
+    _checkFaceHtml(vendors, accountOpts, dimensions) {
+        return `<div class="form-grid">
+                    <div class="form-group"><label>Bank account *</label>
+                        <select name="paid_from_account_id" required onchange="ExpensesPage.checkAccountChanged()">${accountOpts}</select></div>
+                    ${dimensions}
+                </div>
+                <div class="check-face" role="group" aria-label="The check">
+                    <div class="check-face-top">
+                        <label class="check-face-later"><input type="checkbox" id="check-print-later" onchange="ExpensesPage.checkLaterChanged()"> Print later</label>
+                        <label>No. <input name="reference" id="check-number" inputmode="numeric" maxlength="20" autocomplete="off"></label>
+                        <label>Date <input name="date" type="date" required value="${todayISO()}"></label>
+                    </div>
+                    <div class="check-face-row">
+                        <div class="check-face-payee"><label for="expense-vendor">Pay to the order of</label>
+                            ${VendorQuickAdd.html(vendors, { id: 'expense-vendor', onchange: 'ExpensesPage.vendorSelected(this.value)' })}</div>
+                        <label class="check-face-amount">$ <input name="amount" class="money" type="number" step="any" required aria-label="Amount" oninput="ExpensesPage.amountChanged()"></label>
+                    </div>
+                    <div class="check-face-words"><span id="check-words" aria-live="polite"></span><span>Dollars</span></div>
+                    <div class="check-face-address" id="check-address"></div>
+                    <label class="check-face-memo">Memo <input name="memo" maxlength="200" autocomplete="off"></label>
+                </div>
+                <p id="check-open-bills" role="status" style="margin:6px 0 0; color:var(--text-danger);" hidden></p>`;
+    },
+
+    _startCheck() {
+        const save = $('#expense-form button[type="submit"]');
+        save.textContent = 'Save Check';
+        // after Save, which Enter presses
+        save.insertAdjacentHTML('afterend', ' <button type="submit" class="btn btn-primary" id="check-save-print" data-print="1">Save &amp; Print</button>');
+        ExpensesPage.checkAccountChanged();
+        ExpensesPage.checkWords();
+    },
+
+    // The next number on the account picked; one typed by hand stays
+    async checkAccountChanged() {
+        const form = $('#expense-form');
+        const id = form.paid_from_account_id.value;
+        const next = await ExpensesPage._nextCheck(id);
+        const box = $('#check-number');
+        if (!box || !form.isConnected || form.paid_from_account_id.value !== id) return;
+        if (!box.value || box.value === box.dataset.next) box.value = next;
+        box.dataset.next = next;
+    },
+
+    // Waiting to print, it has no number yet: Print Checks gives it one
+    checkLaterChanged() {
+        const later = $('#check-print-later').checked;
+        const box = $('#check-number');
+        box.disabled = later;
+        box.style.visibility = later ? 'hidden' : '';
+        $('#check-save-print').hidden = later;
+    },
+
+    // "Nine Hundred Ninety and 00/100", as the server prints it
+    amountWords(amount) {
+        const ones = 'Zero One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen Eighteen Nineteen'.split(' ');
+        const tens = '- - Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety'.split(' ');
+        const cents = Math.round((Number(amount) || 0) * 100);
+        const words = (n) => {
+            const out = [];
+            for (const [size, name] of [[1000000, 'Million'], [1000, 'Thousand'], [100, 'Hundred']]) {
+                if (n >= size) { out.push(`${words(Math.floor(n / size))} ${name}`); n %= size; }
+            }
+            if (n >= 20) out.push(tens[Math.floor(n / 10)] + (n % 10 ? `-${ones[n % 10]}` : ''));
+            else if (n > 0 || !out.length) out.push(ones[n]);
+            return out.join(' ');
+        };
+        return `${words(Math.floor(cents / 100))} and ${String(cents % 100).padStart(2, '0')}/100`;
+    },
+    checkWords() {
+        const at = $('#check-words');
+        if (!at) return;
+        const amount = Number($('#expense-form').amount.value) || 0;
+        at.textContent = amount > 0 ? ExpensesPage.amountWords(amount) : '';
+    },
+
+    // Who it is to: the name and address that print, and a word when bills
+    // of theirs are open, since a check here does not pay a bill off
+    async checkPayee(vendor) {
+        const at = $('#check-address');
+        const note = $('#check-open-bills');
+        if (!at || !note) return;
+        const v = vendor || {};
+        const region = [v.city, [v.state, v.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+        const lines = [v.address1, v.address2, region].filter(Boolean);
+        at.innerHTML = lines.length ? [v.company || v.name, ...lines].map(escapeHtml).join('<br>') : '';
+        note.hidden = true;
+        if (!v.id) return;
+        let bills = [];
+        try { bills = await API.get(`/bills?vendor_id=${v.id}&open_only=true`); } catch (e) { return; }
+        const list = Array.isArray(bills) ? bills : (bills.items || []);
+        const open = list.filter(b => b.status !== 'void' && b.status !== 'draft' && Number(b.balance_due) > 0);
+        if (!open.length || !note.isConnected || $('#expense-vendor')?.value !== String(v.id)) return;
+        const owed = open.reduce((sum, b) => sum + Number(b.balance_due), 0);
+        note.textContent = `${v.name} has ${open.length} open ${open.length === 1 ? 'bill' : 'bills'} (${formatCurrency(owed)}). To pay one, use Pay Bills: a check written here leaves the bill open and counts the cost again.`;
+        note.hidden = false;
     },
 
     // Edit from a report line (#689): the form filled in with the expense;
@@ -214,8 +347,9 @@ const ExpensesPage = {
     },
 
     vendorSelected(vendorId) {
-        if (!vendorId || vendorId === VendorQuickAdd.NEW) return;
+        if (!vendorId || vendorId === VendorQuickAdd.NEW) { ExpensesPage.checkPayee(null); return; }
         const vendor = ExpensesPage._vendors.find(v => v.id == vendorId);
+        ExpensesPage.checkPayee(vendor);
         // the vendor's usual account goes on a line still waiting for one
         const sel = Array.from(document.querySelectorAll('#expense-lines .line-account')).find(a => !a.value);
         if (vendor && vendor.default_expense_account_id && sel) {
@@ -275,6 +409,7 @@ const ExpensesPage = {
         if (rows.length === 1 && form) {
             rows[0].querySelector('.line-amt').value = form.amount.value;
         }
+        ExpensesPage.checkWords();
         ExpensesPage.recalc();
     },
 
@@ -370,6 +505,15 @@ const ExpensesPage = {
         e.preventDefault();
         const form = e.target;
         const paidFrom = parseInt(form.paid_from_account_id.value);
+        // Write Check: its number, or waiting to print
+        const onCheck = !!$('#check-number');
+        const later = onCheck && $('#check-print-later').checked;
+        const print = onCheck && !later && !!(e.submitter && e.submitter.dataset.print);
+        if (onCheck && !later && !/^\d+$/.test(form.reference.value.trim())) {
+            toast('Type the check number (digits only), or tick Print later.', 'error');
+            $('#check-number').focus();
+            return;
+        }
         // a lone line takes the amount paid, as an amount typed a moment ago
         // has had no change event yet
         if (ExpensesPage.rows().length === 1) ExpensesPage.amountChanged();
@@ -427,7 +571,7 @@ const ExpensesPage = {
                 paid_from_account_id: paidFrom,
                 amount: parseFloat(form.amount.value),
                 lines,
-                reference: form.reference.value || null,
+                reference: later ? ExpensesPage.TO_PRINT : (form.reference.value.trim() || null),
                 memo: form.memo.value || null,
                 class_id: classIdFromForm(form),
                 job_id: jobIdFromForm(form),
@@ -438,10 +582,14 @@ const ExpensesPage = {
                 q => API.post('/expenses' + (typeof Replace === 'undefined' ? '' : Replace.suffix(form)), body, q ? { query: q } : undefined), form.reference);
             if (!result) return;
             if (ExpensesPage._onCard) ExpensesPage._lastCard = paidFrom;
+            if (onCheck) try { localStorage.setItem(ExpensesPage._checkKey(), String(paidFrom)); } catch (err) { /* asked next time */ }
             PendingFiles.saved();
             await ScanHelper.attachAfterSave('expense', result.id);
             if ((typeof Replace !== 'undefined' && Replace.replacing(form))) toastPosted(`Expense voided and replaced by expense #${result.id}`);
+            else if (later) toastPosted('Check saved. Print Checks has it waiting.');
+            else if (onCheck) toastPosted(`Check ${result.reference} recorded`);
             else toastPosted('Expense recorded');
+            if (print) window.open(`/api/checks/print?transaction_id=${result.id}`, '_blank');
             closeModal();
             App.navigate('#/expenses');
         } catch (err) { AmountProblem.show(form, err); toast(err.message, 'error'); }

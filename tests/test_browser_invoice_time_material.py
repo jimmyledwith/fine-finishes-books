@@ -879,3 +879,110 @@ def test_card_charge_and_make_invoice(browser, company, job, client):
         ) == str(job["job"])
     finally:
         page.close()
+
+
+def test_a_check_is_written_on_a_form_like_a_check(
+    browser, company, job, client, seed_accounts
+):
+    vendor = _ok(
+        company.post(
+            "/api/vendors",
+            json={
+                "name": "Sample payee",
+                "address1": "1 Sample St",
+                "city": "Sampleton",
+                "state": "TX",
+                "zip": "00000",
+            },
+        )
+    )
+    _ok(
+        company.post(
+            "/api/bills",
+            json={
+                "vendor_id": vendor["id"],
+                "date": "2026-11-04",
+                "bill_number": "S-9",
+                "lines": [
+                    {"account_id": seed_accounts["6000"].id, "quantity": 1, "rate": 75}
+                ],
+            },
+        )
+    )
+    page, handled = _open(browser, company)
+    try:
+        page.evaluate(
+            "() => { window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; }"
+        )
+        for number, later in (("2050", False), ("2051", True)):
+            _visit(page, handled, "#/expenses")
+            _form(page, handled, "ExpensesPage.showForm(null, { check: true })")
+            assert page.inner_text("#modal-title") == "Write Check"
+            settle(page, handled)
+            if later:
+                # the series goes on from the one before
+                page.wait_for_function(
+                    "() => document.getElementById('check-number').value === '2051'"
+                )
+            page.fill("#check-number", number)
+            # room for a long name, as on the check
+            assert page.locator(".check-face-payee .cbx").bounding_box()["width"] > 300
+            _pick(page, "#expense-vendor", vendor["id"])
+            page.wait_for_function(
+                "() => !document.getElementById('check-open-bills').hidden"
+            )
+            assert "1 open bill ($75.00)" in page.inner_text("#check-open-bills")
+            assert "Sampleton, TX 00000" in page.inner_text("#check-address")
+            page.fill('#expense-form [name="amount"]', "1990.5")
+            assert page.inner_text("#check-words") == (
+                "One Thousand Nine Hundred Ninety and 50/100"
+            )
+            page.fill('#expense-form [name="memo"]', "Sample memo")
+            _pick(page, "#expense-lines .line-account", seed_accounts["6000"].id)
+            _pick(page, "#expense-lines .line-job", job["part"])
+            assert page.evaluate(BILLABLE) == [True]
+            if os.environ.get("CHECK_SHOT") and not later:
+                page.evaluate("() => document.getElementById('splash')?.remove()")
+                page.screenshot(path=os.environ["CHECK_SHOT"])
+            if later:
+                _tick(page, "#check-print-later", True)
+                assert page.evaluate(
+                    "() => document.getElementById('check-save-print').hidden"
+                )
+                page.evaluate(
+                    "() => document.getElementById('expense-form').requestSubmit()"
+                )
+            else:
+                page.evaluate(
+                    "() => document.getElementById('expense-form').requestSubmit(document.getElementById('check-save-print'))"
+                )
+            settle(page, handled)
+            page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        rows = [
+            r
+            for r in client.get("/api/expenses").json()
+            if r["payee"] == "Sample payee"
+        ]
+        assert [r["reference"] for r in rows] == ["To print", "2050"]
+        assert all(r["memo"] == "Sample memo" for r in rows)
+        first = rows[1]["id"]
+        assert page.evaluate("() => window.__opened") == [
+            f"/api/checks/print?transaction_id={first}"
+        ]
+        # it is on Print Checks with the number it will take
+        page.evaluate("async () => { await BillsPage.showPrintChecks(); }")
+        row = f'.batch-check-row[data-txn="{rows[0]["id"]}"]'
+        _tick(page, f"{row} .batch-check", True)
+        assert page.input_value(f"{row} .batch-number") == "2051"
+        page.evaluate("async () => { await BillsPage.printSelectedChecks(); }")
+        settle(page, handled)
+        printed = client.get(f"/api/expenses/{rows[0]['id']}").json()
+        assert printed["reference"] == "2051"
+        # the settings for QuickBooks' paper, in one press
+        _visit(page, handled, "#/settings")
+        page.evaluate("() => SettingsPage.useVoucherChecks()")
+        assert page.evaluate(
+            """() => ['check_stock', 'check_position'].map(n => document.querySelector(`[name="${n}"]`).value)"""
+        ) == ["preprinted", "top"]
+    finally:
+        page.close()

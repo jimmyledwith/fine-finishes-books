@@ -32,6 +32,7 @@ const HomePage = {
         { id: 'paybill', name: 'Pay Bills', note: 'Pay what you owe', do: 'BillsPage.showPayForm()' },
     ],
     PAID_NOW: [
+        { id: 'check', name: 'Write Check', note: 'A check with no bill behind it', do: 'ExpensesPage.showForm(null, { check: true })', see: '#/expenses' },
         { id: 'expense', name: 'Enter Expense', note: 'Already paid: check, cash, debit', do: 'ExpensesPage.showForm()', see: '#/expenses' },
         { id: 'charge', name: 'Card Charge', note: 'Put on a credit card', do: 'ExpensesPage.showForm(null, { card: true })', see: '#/expenses' },
     ],

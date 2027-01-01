@@ -290,9 +290,9 @@ const BillsPage = {
     _printChecksHtml(accounts, accountId, list, ticked = null) {
         const opts = accounts.map(a =>
             `<option value="${a.id}"${a.id == accountId ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
-        const on = c => !!ticked && ticked.has(c.bill_payment_id);
+        const on = c => !!ticked && c.bill_payment_id != null && ticked.has(c.bill_payment_id);
         const rows = list.checks.map(c => `
-            <tr class="batch-check-row" data-id="${c.bill_payment_id}">
+            <tr class="batch-check-row" data-id="${c.bill_payment_id || ''}" data-txn="${c.transaction_id || ''}">
                 <td><input type="checkbox" class="batch-check"${on(c) ? ' checked' : ''} aria-label="Print the check to ${escapeHtml(c.payee)}" onchange="BillsPage.renumberChecks()"></td>
                 <td><input class="batch-number" inputmode="numeric" style="width:90px;" aria-label="Check number for ${escapeHtml(c.payee)}"></td>
                 <td>${escapeHtml(c.payee)}</td>
@@ -305,7 +305,7 @@ const BillsPage = {
                     <thead><tr><th scope="col" style="width:30px;"><input type="checkbox" id="batch-select-all"${list.checks.every(on) ? ' checked' : ''} aria-label="Select all" title="Select all" onchange="BillsPage.toggleAllChecks()"></th><th scope="col">Check #</th><th scope="col">Pay to</th>
                     <th scope="col">Date</th><th scope="col" class="amount">Amount</th><th scope="col">Memo</th></tr></thead>
                     <tbody>${rows}</tbody></table></div>`
-            : '<p style="color:var(--text-muted);">No checks are waiting to be printed on this account. Pay Bills by check with Check # left blank to queue them here.</p>';
+            : '<p style="color:var(--text-muted);">No checks are waiting to be printed on this account. Pay Bills by check with Check # left blank, or Write Check with Print later ticked, to queue them here.</p>';
         return `
             <div class="form-grid">
                 <div class="form-group"><label for="batch-account">Bank account</label>
@@ -360,7 +360,7 @@ const BillsPage = {
     async printSelectedChecks() {
         const checks = [...document.querySelectorAll('.batch-check-row')]
             .filter(r => r.querySelector('.batch-check').checked)
-            .map(r => ({ bill_payment_id: parseInt(r.dataset.id), check_number: r.querySelector('.batch-number').value.trim() }));
+            .map(r => ({ ...(r.dataset.txn ? { transaction_id: parseInt(r.dataset.txn) } : { bill_payment_id: parseInt(r.dataset.id) }), check_number: r.querySelector('.batch-number').value.trim() }));
         if (!checks.length) { toast('Check the checks to print', 'error'); return; }
         if (checks.some(c => !/^\d+$/.test(c.check_number))) { toast('Every check to print needs a number (digits only)', 'error'); return; }
         const button = document.getElementById('batch-print');

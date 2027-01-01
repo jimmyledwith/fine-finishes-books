@@ -5,7 +5,7 @@
 from datetime import date
 from decimal import Decimal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -19,9 +19,11 @@ from app.services.bank_register import payees_for, voided_transaction_ids
 from app.models.accounts import Account
 from app.schemas.common import StrictModel
 from app.services.check_numbers import (
+    is_to_print,
     next_check_number,
     refuse_duplicate,
     unprinted_payments,
+    unprinted_written_checks,
 )
 from app.services.closing_date import check_closing_date
 from app.services import bank_check_details
@@ -169,12 +171,52 @@ def register_check_data(db: Session, txn_id: int) -> dict:
         "payee": payee,
         "date": txn.date,
         "amount": bank_line.credit,
-        "check_number": txn.reference or "",
+        "check_number": "" if is_to_print(txn.reference) else txn.reference or "",
         "memo": "" if memo in payee_words else memo,
         "details": details,
         "bank_account": bank_line.account.name,
         "bank_account_id": bank_line.account.id,
         **vendor_address_fields(vendor),
+    }
+
+
+def _discounts_by_bill(db: Session, bp: BillPayment) -> dict:
+    from app.models.vendor_credits import VendorCredit, VendorCreditStatus
+
+    out: dict = {}
+    for vc in db.query(VendorCredit).filter(
+        VendorCredit.discount_bill_payment_id == bp.id,
+        VendorCredit.status != VendorCreditStatus.VOID,
+    ):
+        out[vc.original_bill_id] = out.get(vc.original_bill_id, 0) + vc.total
+    return out
+
+
+def _bill_on_stub(db: Session, bp: BillPayment, bill: Bill, discount) -> dict:
+    """A bill as a voucher check's stub lists it: its date and number, what
+    it was for, and what was owed on it when this payment was made (what is
+    owed now with this payment and any made since put back)."""
+    from app.models.bills import BillPaymentAllocation
+
+    paid = sum(
+        (
+            a.amount
+            for a in db.query(BillPaymentAllocation)
+            .join(BillPayment, BillPayment.id == BillPaymentAllocation.bill_payment_id)
+            .filter(
+                BillPaymentAllocation.bill_id == bill.id,
+                BillPaymentAllocation.bill_payment_id >= bp.id,
+                BillPayment.is_voided.is_(False),
+            )
+        ),
+        Decimal("0"),
+    )
+    return {
+        "date": bill.date,
+        "number": bill.bill_number or "",
+        "original": bill.total or Decimal("0"),
+        "balance": (bill.balance_due or Decimal("0")) + paid + discount,
+        "discount": discount,
     }
 
 
@@ -196,6 +238,7 @@ def bill_payment_check_data(db: Session, bp: BillPayment) -> dict:
     if bp.pay_from_account_id:
         bank = db.query(Account).filter(Account.id == bp.pay_from_account_id).first()
         check_data["bank_account"] = bank.name if bank else ""
+    discounts = _discounts_by_bill(db, bp)
     for alloc in bp.allocations:
         bill = db.query(Bill).filter(Bill.id == alloc.bill_id).first()
         check_data["details"].append(
@@ -204,6 +247,11 @@ def bill_payment_check_data(db: Session, bp: BillPayment) -> dict:
                     f"Bill #{bill.bill_number}" if bill else f"Bill #{alloc.bill_id}"
                 ),
                 "amount": alloc.amount,
+                "bill": (
+                    _bill_on_stub(db, bp, bill, discounts.get(bill.id, Decimal("0")))
+                    if bill
+                    else None
+                ),
             }
         )
     # The stub adds up to the check: a part paid ahead of any bill is
@@ -407,8 +455,18 @@ def print_check(
 
 
 class BatchCheck(StrictModel):
-    bill_payment_id: int
+    """One waiting check: Pay Bills' (`bill_payment_id`) or one written
+    without a bill (`transaction_id`)."""
+
+    bill_payment_id: int | None = None
+    transaction_id: int | None = None
     check_number: str = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def _one_check(self):
+        if (self.bill_payment_id is None) == (self.transaction_id is None):
+            raise ValueError("Send bill_payment_id or transaction_id, one of the two")
+        return self
 
 
 class PrintBatch(StrictModel):
@@ -432,27 +490,44 @@ def unprinted_checks(
     bank_account_id: int = Query(...),
     db: Session = Depends(get_db),
 ):
-    """The checks Pay Bills wrote on a bank account that are waiting to be
-    printed (#603), oldest first, with the number the next one would take."""
+    """The checks on a bank account that are waiting to be printed, oldest
+    first, with the number the next one would take: the ones Pay Bills wrote
+    (#603, `bill_payment_id`) and the ones written without a bill
+    (`transaction_id`)."""
     _bank_account(db, bank_account_id)
     payments = unprinted_payments(db, bank_account_id)
     vendors = {
         v.id: vendor_payee(v)
         for v in db.query(Vendor).filter(Vendor.id.in_({p.vendor_id for p in payments}))
     }
+    waiting = [
+        {
+            "bill_payment_id": p.id,
+            "transaction_id": None,
+            "payee": vendors.get(p.vendor_id, "Unknown"),
+            "date": p.date.isoformat(),
+            "amount": f"{p.amount:.2f}",
+            "memo": (p.notes or "").strip(),
+        }
+        for p in payments
+    ]
+    for txn, _ in unprinted_written_checks(db, bank_account_id):
+        check = register_check_data(db, txn.id)
+        waiting.append(
+            {
+                "bill_payment_id": None,
+                "transaction_id": txn.id,
+                "payee": check["payee"],
+                "date": txn.date.isoformat(),
+                "amount": f"{check['amount']:.2f}",
+                "memo": check["memo"],
+            }
+        )
+    waiting.sort(key=lambda c: c["date"])
     return {
         "bank_account_id": bank_account_id,
         "next_check_number": next_check_number(db, bank_account_id),
-        "checks": [
-            {
-                "bill_payment_id": p.id,
-                "payee": vendors.get(p.vendor_id, "Unknown"),
-                "date": p.date.isoformat(),
-                "amount": f"{p.amount:.2f}",
-                "memo": (p.notes or "").strip(),
-            }
-            for p in payments
-        ],
+        "checks": waiting,
     }
 
 
@@ -489,7 +564,7 @@ def print_check_batch(
     with ?allow_duplicate_check_number=true to keep it. Nothing is numbered
     unless every check is accepted and the PDF renders."""
     _bank_account(db, data.bank_account_id)
-    ids = [c.bill_payment_id for c in data.checks]
+    ids = [(c.bill_payment_id, c.transaction_id) for c in data.checks]
     if len(set(ids)) != len(ids):
         raise HTTPException(status_code=400, detail="A check is listed twice.")
     numbers = [c.check_number.strip() for c in data.checks]
@@ -504,8 +579,22 @@ def print_check_batch(
             status_code=400, detail="Two checks in the batch have the same number."
         )
     waiting = {p.id: p for p in unprinted_payments(db, data.bank_account_id)}
+    written = {t.id: t for t, _ in unprinted_written_checks(db, data.bank_account_id)}
     payments = []
-    for pid in ids:
+    for pid, tid in ids:
+        if tid is not None:
+            txn = written.get(tid)
+            if txn is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Check {tid} is not waiting to be printed on this account "
+                        "(already numbered, void, or in a closed period)."
+                    ),
+                )
+            check_closing_date(db, txn.date)
+            payments.append(txn)
+            continue
         bp = waiting.get(pid)
         if bp is None:
             # one dated in a closed period is left off the list: say that,
@@ -530,14 +619,21 @@ def print_check_batch(
         )
     checks = []
     for bp, number in zip(payments, numbers):
-        check = bill_payment_check_data(db, bp)
+        check = (
+            register_check_data(db, bp.id)
+            if isinstance(bp, Transaction)
+            else bill_payment_check_data(db, bp)
+        )
         check["check_number"] = number
         checks.append(check)
     company = get_settings(db)
     attach_bank_details(db, checks, company)
     pdf_bytes = generate_checks_pdf(checks, company)
     for bp, number in zip(payments, numbers):
-        bp.check_number = number
+        if isinstance(bp, Transaction):
+            bp.reference = number
+        else:
+            bp.check_number = number
     db.commit()
     return Response(
         content=pdf_bytes,
