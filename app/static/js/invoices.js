@@ -493,6 +493,7 @@ const InvoicesPage = {
             ${typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('invoice', inv.id)}
             <div class="form-actions">
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/pdf','_blank')">Save PDF</button>
+                ${!inv.is_sales_receipt && InvoicesPage.rateLeftOff() ? `<button class="btn btn-secondary" data-invoice-logo-action title="This copy prints the Rate column, which the template leaves off" onclick="window.open('/api/invoices/${inv.id}/pdf?with_rate=true','_blank')">Save PDF with Rate</button>` : ''}
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="window.open('/api/invoices/${inv.id}/print-preview','_blank')">Print</button>
                 <button class="btn btn-secondary" onclick="InvoicesPage.duplicate(${inv.id})">Duplicate</button>
                 <button class="btn btn-secondary" data-invoice-logo-action onclick="InvoicesPage.emailInvoice(${inv.id})">Email ${InvoicesPage.viewNoun(inv)}</button>
@@ -792,6 +793,14 @@ const InvoicesPage = {
                 toast(`Not paid yet (provider status: ${data.provider_status || 'unknown'})`);
             }
         } catch (err) { toast(err.message, 'error'); }
+    },
+
+    // Settings, Invoice Template, prints no Rate column
+    rateLeftOff() {
+        try {
+            const t = JSON.parse((App.settings || {}).invoice_template || '{}');
+            return Array.isArray(t.columns) && !t.columns.some(c => c.key === 'rate');
+        } catch (err) { return false; }
     },
 
     async emailInvoice(id) {

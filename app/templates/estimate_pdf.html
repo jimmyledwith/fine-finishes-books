@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {# What prints, from Settings, Invoice Template. #}
+    {% set tpl = document_layout('estimate', company) %}
     <title>Estimate</title>
 <style>
 {% include '_print_text.html' %}
@@ -108,11 +110,11 @@
             </div>
         </div>
         <div class="doc-title">
-            <h1>ESTIMATE{% if est.status and est.status.value == 'void' %} <span class="void">VOID</span>{% endif %}</h1>
+            <h1>{{ tpl.title }}{% if est.status and est.status.value == 'void' %} <span class="void">VOID</span>{% endif %}</h1>
             <div class="doc-number">#{{ est.estimate_number }}</div>
             <table class="meta-table">
                 <tr><th scope="row">Date:</th><td>{{ est.date | fdate }}</td></tr>
-                {% if est.expiration_date %}<tr><th scope="row">Valid Until:</th><td>{{ est.expiration_date | fdate }}</td></tr>{% endif %}
+                {% if est.expiration_date and tpl.on.expiration %}<tr><th scope="row">{{ tpl.label.expiration }}:</th><td>{{ est.expiration_date | fdate }}</td></tr>{% endif %}
                 {% if not terms.is_construction %}<tr><th scope="row">Status:</th><td>{{ est.status.value | title }}</td></tr>{% endif %}
             </table>
         </div>
@@ -130,9 +132,9 @@
                 {% if est.bill_address1 or bill_city %}{% set bill_country = country_line(est.customer.bill_country if est.customer else None) %}{% if bill_country %}{{ bill_country }}{% endif %}{% endif %}
             </div>
         </div>
-        {% if terms.is_construction and est.job %}
+        {% if terms.is_construction and est.job and tpl.on.job %}
         <div class="address-block">
-            <div class="address-label">Project</div>
+            <div class="address-label">{{ tpl.label.job }}</div>
             <div class="address-text">
                 <strong>{{ est.job.name }}</strong>
                 {% if est.job.site_address %}<br>{{ est.job.site_address }}{% endif %}
@@ -188,7 +190,9 @@
     {% set totals_box %}{% if line_markup %}
     <div class="totals keep">
         <table>
-            <tr><td class="label">Subtotal</td><td class="r">{{ est.subtotal | currency }}</td></tr>
+            {% if tpl.on.subtotal or (est.tax_amount and est.tax_amount != 0) %}
+            <tr><td class="label">{{ tpl.label.subtotal }}</td><td class="r">{{ est.subtotal | currency }}</td></tr>
+            {% endif %}
             {% if est.tax_amount and est.tax_amount != 0 %}
             <tr><td class="label">Tax ({{ est.tax_rate | tax_percent }}%)</td><td class="r">{{ est.tax_amount | currency }}</td></tr>
             {% endif %}
@@ -202,9 +206,15 @@
     <div class="totals keep">
         <table>
             {% if spread %}
-            <tr><td class="label">Subtotal</td><td class="r">{{ totals.bid_total | currency }}</td></tr>
+            {% if tpl.on.subtotal or (est.tax_amount and est.tax_amount != 0) %}
+            <tr><td class="label">{{ tpl.label.subtotal }}</td><td class="r">{{ totals.bid_total | currency }}</td></tr>
+            {% endif %}
             {% else %}
-            <tr><td class="label">Subtotal</td><td class="r">{{ totals.subtotal | currency }}</td></tr>
+            {# with no markup and no tax, Subtotal and Bid total are the Total over again #}
+            {% set plain = not tpl.on.subtotal and totals.bid_total == totals.subtotal and not est.tax_amount %}
+            {% if not plain %}
+            <tr><td class="label">{{ tpl.label.subtotal }}</td><td class="r">{{ totals.subtotal | currency }}</td></tr>
+            {% endif %}
             {% if totals.gc and totals.gc != 0 %}
             <tr><td class="label">General conditions ({{ totals.gc_pct | pct_label }}%)</td><td class="r">{{ totals.gc | currency }}</td></tr>
             {% endif %}
@@ -217,7 +227,7 @@
             {% if totals.bond and totals.bond != 0 %}
             <tr><td class="label">Bond ({{ totals.bond_pct | pct_label }}%)</td><td class="r">{{ totals.bond | currency }}</td></tr>
             {% endif %}
-            <tr><td class="label">Bid total</td><td class="r">{{ totals.bid_total | currency }}</td></tr>
+            {% if not plain %}<tr><td class="label">Bid total</td><td class="r">{{ totals.bid_total | currency }}</td></tr>{% endif %}
             {% endif %}
             {% if est.tax_amount and est.tax_amount != 0 %}
             <tr><td class="label">Tax ({{ est.tax_rate | tax_percent }}%)</td><td class="r">{{ est.tax_amount | currency }}</td></tr>
@@ -238,6 +248,7 @@
     {{ terms_block }}
     {% endif %}
 
+    {% if tpl.on.acceptance %}
     <div class="acceptance">
         <div class="address-label">Acceptance</div>
         <div>By signing below the owner accepts this bid at the Total above{% if long_terms %}, on the terms below{% endif %}.</div>
@@ -247,6 +258,7 @@
             <td><div class="sig-line">Date</div></td>
         </tr></table>
     </div>
+    {% endif %}
     {% if not loose %}
     {% if est.notes %}
     {{ notes_block }}
@@ -259,8 +271,9 @@
        description, quantity with its unit, amount — and the totals. No rate,
        no cost code, no cost and no markup. The commercial bid below prints as
        it always has. #}
+    {% set cols = tpl.columns | rejectattr('key', 'equalto', 'rate') | list %}
     <table class="line-items priced-lines">
-        <thead><tr><th>Description</th><th class="r" style="width:80px;">Qty</th><th class="r" style="width:90px;">Amount</th></tr></thead>
+        <thead><tr>{% for c in cols %}<th{% if c.width %}{% if c.key == 'item' %} style="width:{{ c.width }}px;"{% else %} class="r" style="width:{{ c.width }}px;"{% endif %}{% endif %}>{{ c.title }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% for line in est.lines %}
             {% if loop.last and not long_last %}</tbody><tbody class="doc-tail">{% endif %}
@@ -268,14 +281,27 @@
             {%- set cut = loop.last and long_last %}
             {%- set d_head, d_end = line_cut(line.description) if cut else (line.description or '', '') %}
             <tr{% if loop.index is even or cut %} class="{{ ['alt' if loop.index is even, 'row-head' if cut, 'joined' if d_end] | select | join(' ') }}"{% endif %}{% if cut %} data-last-line{% endif %}>
+                {% for c in cols %}
+                {% if c.key == 'description' %}
                 <td>{{ d_head | desc }}</td>
-                <td class="r{{ ' words' if line.unit }}">{% if line.unit %}{{ ((line.quantity | qty) ~ ' ' ~ line.unit) | own_width }}{% else %}{{ line.quantity | qty }}{% endif %}</td>
+                {% elif c.key == 'item' %}
+                <td>{{ (line.item.path_name if line.item else '') | desc }}</td>
+                {% elif c.key == 'quantity' %}
+                {% set unit = line.unit if 'unit' not in tpl['keys'] else none %}
+                <td class="r{{ ' words' if unit }}">{% if unit %}{{ ((line.quantity | qty) ~ ' ' ~ unit) | own_width }}{% else %}{{ line.quantity | qty }}{% endif %}</td>
+                {% elif c.key == 'unit' %}
+                <td class="r words">{{ (line.unit or '') | own_width }}</td>
+                {% elif c.key == 'rate' %}
+                <td class="r"></td>
+                {% else %}
                 <td class="r">{{ line.amount | currency }}</td>
+                {% endif %}
+                {% endfor %}
             </tr>
-            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end"><td>{{ d_end | desc }}</td><td colspan="2"></td></tr>{% endif %}
+            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end">{% for c in cols %}<td>{% if c.key == 'description' %}{{ d_end | desc }}{% endif %}</td>{% endfor %}</tr>{% endif %}
         {% endfor %}
         {% if not est.lines %}</tbody><tbody class="doc-tail">{% endif %}
-        <tr class="doc-end"><td colspan="3">{{ tail }}</td></tr>
+        <tr class="doc-end"><td colspan="{{ cols | length }}">{{ tail }}</td></tr>
         </tbody>
     </table>{% else %}
     {# Construction bid (#551): lines AT COST grouped by package with the
@@ -285,8 +311,10 @@
        (General conditions, Insurance, Fee, Bond), then the pre-tax Bid total,
        Tax (when charged) and Total. Grouping is by package id, so a package
        literally named "Unassigned" never merges with the no-package bucket. #}
+    {% set cols = (tpl.columns | rejectattr('key', 'equalto', 'rate') | list) if spread else tpl.columns %}
+    {% set beside = cols | length - 1 %}
     <table class="line-items">
-        <thead><tr><th>Description</th><th class="r" style="width:60px;">Qty</th>{% if not spread %}<th class="r" style="width:80px;">Rate</th>{% endif %}<th class="r" style="width:80px;">Amount</th></tr></thead>
+        <thead><tr>{% for c in cols %}<th{% if c.width %}{% if c.key == 'item' %} style="width:{{ c.width }}px;"{% else %} class="r" style="width:{{ c.width }}px;"{% endif %}{% endif %}>{{ c.title }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% for pkg, pkg_lines in groups %}
             {# Lines with no package print with no heading (the internal screens
@@ -297,7 +325,7 @@
             {% set tail_here = last_table == 'pkg' and loop.last and not long_last %}
             {% set outer_last = loop.last %}
             {% if tail_here and not bare and pkg_lines | length == 1 %}</tbody><tbody class="doc-tail">{% endif %}
-            {% if not bare %}<tr><td colspan="{{ 2 if spread else 3 }}" style="background:#eef3f8; font-weight:700; color:#003366;">{{ pkg.package_name }}</td><td class="r" style="background:#eef3f8; font-weight:700; color:#003366;">{% if spread %}{{ prices.packages[pkg.package_id] | currency }}{% endif %}</td></tr>{% endif %}
+            {% if not bare %}<tr><td colspan="{{ beside }}" style="background:#eef3f8; font-weight:700; color:#003366;">{{ pkg.package_name }}</td><td class="r" style="background:#eef3f8; font-weight:700; color:#003366;">{% if spread %}{{ prices.packages[pkg.package_id] | currency }}{% endif %}</td></tr>{% endif %}
             {% for line in pkg_lines %}
             {% if tail_here and loop.last and (bare or pkg_lines | length > 1) %}</tbody><tbody class="doc-tail">{% endif %}
             {#- a long last line: its end opens the group (W-187) #}
@@ -307,20 +335,32 @@
             {%- set d_head, d_end = line_cut(coded) if cut else (coded, '') %}
             {%- set alt_tag %}{% if (line.line_kind or 'base') == 'alternate' %}<span class="alt-tag">{{ 'Deduct' if line.amount < 0 else 'Add' }} alternate, accepted</span>{% endif %}{% endset %}
             <tr{% if cut %} class="row-head{{ ' joined' if d_end }}" data-last-line{% endif %}>
+                {% for c in cols %}
+                {% if c.key == 'description' %}
                 <td>{{ d_head | desc }}{% if not d_end %}{{ alt_tag }}{% endif %}</td>
-                <td class="r{{ ' words' if line.unit }}">{% if line.unit %}{{ ((line.quantity | qty) ~ ' ' ~ line.unit) | own_width }}{% else %}{{ line.quantity | qty }}{% endif %}</td>
-                {% if not spread %}<td class="r">{{ line.rate | rate }}</td>{% endif %}
+                {% elif c.key == 'item' %}
+                <td>{{ (line.item.path_name if line.item else '') | desc }}</td>
+                {% elif c.key == 'quantity' %}
+                {% set unit = line.unit if 'unit' not in tpl['keys'] else none %}
+                <td class="r{{ ' words' if unit }}">{% if unit %}{{ ((line.quantity | qty) ~ ' ' ~ unit) | own_width }}{% else %}{{ line.quantity | qty }}{% endif %}</td>
+                {% elif c.key == 'unit' %}
+                <td class="r words">{{ (line.unit or '') | own_width }}</td>
+                {% elif c.key == 'rate' %}
+                <td class="r">{{ line.rate | rate }}</td>
+                {% else %}
                 <td class="r">{% if not spread %}{{ line.amount | currency }}{% elif bare and pkg_lines | length == 1 %}{{ prices.packages[pkg.package_id] | currency }}{% endif %}</td>
+                {% endif %}
+                {% endfor %}
             </tr>
-            {% if cut %}</tbody><tbody class="doc-tail"><tr class="row-end"><td>{{ d_end | desc }}{% if d_end %}{{ alt_tag }}{% endif %}</td><td colspan="{{ 2 if spread else 3 }}"></td></tr>{% endif %}
+            {% if cut %}</tbody><tbody class="doc-tail"><tr class="row-end">{% for c in cols %}<td>{% if c.key == 'description' %}{{ d_end | desc }}{% if d_end %}{{ alt_tag }}{% endif %}{% endif %}</td>{% endfor %}</tr>{% endif %}
             {% endfor %}
             {% if bare and spread and pkg_lines | length > 1 %}
-            <tr><td colspan="2"></td><td class="r" style="font-weight:700;">{{ prices.packages[pkg.package_id] | currency }}</td></tr>
+            <tr><td colspan="{{ beside }}"></td><td class="r" style="font-weight:700;">{{ prices.packages[pkg.package_id] | currency }}</td></tr>
             {% endif %}
         {% endfor %}
         {% if last_table == 'pkg' %}
         {% if not groups %}</tbody><tbody class="doc-tail">{% endif %}
-        <tr class="doc-end"><td colspan="{{ 3 if spread else 4 }}">{{ tail }}</td></tr>
+        <tr class="doc-end"><td colspan="{{ cols | length }}">{{ tail }}</td></tr>
         {% endif %}
         </tbody>
     </table>
@@ -403,7 +443,7 @@
     {% endif %}
     {% else %}
     <table class="line-items">
-        <thead><tr><th>Description</th><th class="r" style="width:60px;">Qty</th><th class="r" style="width:80px;">Rate</th><th class="r" style="width:80px;">Amount</th></tr></thead>
+        <thead><tr>{% for c in tpl.columns %}<th{% if c.width %}{% if c.key == 'item' %} style="width:{{ c.width }}px;"{% else %} class="r" style="width:{{ c.width }}px;"{% endif %}{% endif %}>{{ c.title }}</th>{% endfor %}</tr></thead>
         <tbody>
         {#- What is short stays in the last group (#1045): a last line with a long
            description is not bound to the totals, and long notes follow the
@@ -418,19 +458,33 @@
             {%- set d_head, d_end = line_cut(line.description) if cut else (line.description or '', '') %}
             {%- set untaxed %}{% if est.tax_amount and not line.is_taxable %} <span style="font-size:8px;color:#666;">(non-taxable)</span>{% endif %}{% endset %}
             <tr{% if loop.index is even or cut %} class="{{ ['alt' if loop.index is even, 'row-head' if cut, 'joined' if d_end] | select | join(' ') }}"{% endif %}{% if cut %} data-last-line{% endif %}>
+                {% for c in tpl.columns %}
+                {% if c.key == 'description' %}
                 <td>{{ d_head | desc }}{% if not d_end %}{{ untaxed }}{% endif %}</td>
-                <td class="r">{{ line.quantity | qty }}</td>
+                {% elif c.key == 'item' %}
+                <td>{{ (line.item.path_name if line.item else '') | desc }}</td>
+                {% elif c.key == 'quantity' %}
+                {% set unit = none %}
+                <td class="r{{ ' words' if unit }}">{% if unit %}{{ ((line.quantity | qty) ~ ' ' ~ unit) | own_width }}{% else %}{{ line.quantity | qty }}{% endif %}</td>
+                {% elif c.key == 'unit' %}
+                <td class="r words">{{ (line.unit or '') | own_width }}</td>
+                {% elif c.key == 'rate' %}
                 <td class="r">{{ line.rate | rate }}</td>
+                {% else %}
                 <td class="r">{{ line.amount | currency }}</td>
+                {% endif %}
+                {% endfor %}
             </tr>
-            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end"><td>{{ d_end | desc }}{% if d_end %}{{ untaxed }}{% endif %}</td><td colspan="3"></td></tr>{% endif %}
+            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end">{% for c in tpl.columns %}<td>{% if c.key == 'description' %}{{ d_end | desc }}{% if d_end %}{{ untaxed }}{% endif %}{% endif %}</td>{% endfor %}</tr>{% endif %}
         {% endfor %}
         {% if not est.lines %}</tbody><tbody class="doc-tail">{% endif %}
-        <tr class="doc-end"><td colspan="4">
+        <tr class="doc-end"><td colspan="{{ tpl.columns | length }}">
 
     <div class="totals">
         <table>
-            <tr><td class="label">Subtotal</td><td class="r">{{ est.subtotal | currency }}</td></tr>
+            {% if tpl.on.subtotal or (est.tax_amount and est.tax_amount != 0) %}
+            <tr><td class="label">{{ tpl.label.subtotal }}</td><td class="r">{{ est.subtotal | currency }}</td></tr>
+            {% endif %}
             {% if est.tax_amount and est.tax_amount != 0 %}
             <tr><td class="label">Tax ({{ est.tax_rate | tax_percent }}%)</td><td class="r">{{ est.tax_amount | currency }}</td></tr>
             {% endif %}

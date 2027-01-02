@@ -870,6 +870,7 @@ const SettingsPage = {
             SettingsPage.loadReminderRules();
             SettingsPage.loadInvoiceMessages();
             if (Terms.isNonprofit()) SettingsPage.loadInvoiceMessages('giving_statement');
+            SettingsPage.readyDocTemplate();
             SettingsPage.loadPaymentTerms();
             SettingsPage.loadAiConfig();
             SettingsPage.loadCheckBankDetails();
@@ -1548,6 +1549,13 @@ const SettingsPage = {
                         <button type="button" class="btn btn-secondary" id="install-app-btn" aria-describedby="settings-install-app-help" onclick="SettingsPage.installApp()">Install SlowBooks Pro</button>
                     </div>
                     <div id="install-app-ios" hidden style="font-size:11px; color:var(--text-muted);">To install on this iPhone or iPad: Tap Share, then View More, then Add to Home Screen.</div>
+                </div>
+
+                <div class="settings-section" data-group="sales" id="settings-doc-template" role="group" aria-labelledby="settings-h-doc-template">
+                    <div class="settings-h-row"><h3 id="settings-h-doc-template">${T('Invoice')} Template</h3>${hintList(`${T('Invoice')} Template`, [
+                        { name: `${T('Invoice')} Template`, id: 'settings-doc-template-help', text: `Choose what prints, in what order, and what each heading says. It applies to the PDF, Print and the copy you email. A column you leave off still shows on your screen. Description and Amount always print, with Amount last.` },
+                    ])}</div>
+                    ${SettingsPage._docTemplateHtml(s)}
                 </div>
 
                 <div class="settings-section" data-group="sales" role="group" aria-labelledby="settings-h-late-fees">
@@ -5143,6 +5151,167 @@ const SettingsPage = {
         set('check_amount_asterisk_fill', true);
         set('check_blank_stock', false);
         toast('Set for QuickBooks voucher checks. Save, then print a test check on plain paper.');
+    },
+
+    // ----- what an invoice and an estimate print ------------------------
+    // The choices live in two hidden fields, as the JSON the setting stores,
+    // which Save Settings sends; the boxes on the page carry no name.
+    _docTemplate: { kind: 'invoice', layout: null, asked: 0, timer: null },
+
+    _docTemplateHtml(s) {
+        const kinds = [['invoice', T('Invoice')], ['estimate', 'Estimate']];
+        return `${kinds.map(([k]) => `<input type="hidden" name="${k}_template" id="doc-template-${k}" value="${escapeHtml(s[k + '_template'] || '')}">`).join('')}
+                    <div class="doc-template">
+                        <div class="doc-template-choices">
+                            <label for="doc-template-kind">Form</label>
+                            <select id="doc-template-kind" onchange="SettingsPage.showDocTemplate(this.value)">
+                                ${kinds.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}
+                            </select>
+                            <div class="doc-template-presets">
+                                <button type="button" class="btn btn-sm btn-secondary" id="doc-template-quickbooks" data-admin data-write onclick="SettingsPage.useDocTemplate('quickbooks')">Use the QuickBooks layout</button>
+                                <button type="button" class="btn btn-sm btn-secondary" id="doc-template-standard" data-admin data-write onclick="SettingsPage.useDocTemplate('standard')">Use the standard layout</button>
+                            </div>
+                            <div id="doc-template-fields" aria-describedby="settings-doc-template-help"></div>
+                            <div id="doc-template-error" role="alert"></div>
+                        </div>
+                        <div class="doc-template-paper" id="doc-template-paper"></div>
+                    </div>`;
+    },
+
+    // The sample is asked for when its section comes into view
+    readyDocTemplate() {
+        const box = document.querySelector('.doc-template');
+        if (!box || typeof IntersectionObserver === 'undefined') return;
+        const seen = new IntersectionObserver(entries => {
+            if (!entries.some(e => e.isIntersecting)) return;
+            seen.disconnect();
+            if (!SettingsPage._docTemplate.asked) SettingsPage.showDocTemplate('invoice');
+        }, { rootMargin: '400px' });
+        SettingsPage._docTemplate = { kind: 'invoice', layout: null, asked: 0, timer: null };
+        seen.observe(box);
+    },
+
+    showDocTemplate(kind) {
+        SettingsPage._docTemplate.kind = kind;
+        return SettingsPage._loadDocTemplate({ looking: true });
+    },
+
+    // The layout and its sample, by the form's choices, saved or not
+    async _loadDocTemplate({ preset = '', keepFields = false, looking = false } = {}) {
+        const state = SettingsPage._docTemplate;
+        const field = document.getElementById('doc-template-' + state.kind);
+        if (!field) return;
+        const asked = ++state.asked;
+        const q = { kind: state.kind };
+        if (preset) q.preset = preset; else q.template = field.value;
+        const form = document.getElementById('settings-form');
+        const footer = form && form.querySelector('[name="invoice_footer"]');
+        const due = form && form.querySelector('[name="invoice_show_amount_due"]');
+        if (footer) q.footer = footer.value;
+        if (due) q.show_amount_due = due.checked ? 'true' : 'false';
+        const error = document.getElementById('doc-template-error');
+        try {
+            const r = await API.get('/settings/document-template?' + Object.keys(q).map(k => k + '=' + encodeURIComponent(q[k])).join('&'));
+            if (asked !== state.asked) return;
+            if (error) error.textContent = '';
+            state.layout = r.layout;
+            if (!keepFields) SettingsPage._drawDocTemplate();
+            const paper = document.getElementById('doc-template-paper');
+            if (paper && !document.getElementById('doc-template-sample')) {
+                paper.innerHTML = '<iframe id="doc-template-sample" sandbox="" title="Sample of the printed form" tabindex="-1"></iframe>';
+            }
+            const frame = document.getElementById('doc-template-sample');
+            if (frame) frame.srcdoc = r.html;
+            // opening the page, or the other form, changes nothing to save
+            if (!looking && field.value !== r.template) {
+                field.value = r.template;
+                field.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        } catch (err) {
+            if (asked === state.asked && error) error.textContent = err.message;
+        }
+    },
+
+    // QuickBooks' invoice has no Amount Due box at the top: the balance is at
+    // the bottom, so its layout unticks that box too
+    async useDocTemplate(preset) {
+        const due = document.getElementById('invoice-show-amount-due');
+        if (due && SettingsPage._docTemplate.kind === 'invoice') {
+            due.checked = preset !== 'quickbooks';
+            due.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        await SettingsPage._loadDocTemplate({ preset });
+        toast('Look over the sample, then Save Settings.');
+    },
+
+    _drawDocTemplate() {
+        const box = document.getElementById('doc-template-fields');
+        const layout = SettingsPage._docTemplate.layout;
+        if (!box || !layout) return;
+        const off = ' data-admin';
+        const words = (id, value, label, what) => `<input id="${id}" type="text" maxlength="40" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}"${what}${off} oninput="SettingsPage.docTemplateTyped()">`;
+        const printed = layout.columns.filter(c => c.print && c.key !== 'amount').length;
+        const columns = layout.columns.map((c, i) => `<tr data-doc-column="${c.key}">
+                <td><input type="checkbox" id="doc-col-${c.key}" aria-label="Print ${escapeHtml(c.name)}" ${c.print ? 'checked' : ''}${c.fixed ? ' disabled title="Always prints"' : off} onchange="SettingsPage.docTemplateTicked()"></td>
+                <th scope="row">${escapeHtml(c.name)}</th>
+                <td>${words('doc-col-title-' + c.key, c.title, c.name + ' heading', '')}</td>
+                <td class="doc-template-move">${c.print && c.key !== 'amount' ? `
+                    <button type="button" class="btn btn-sm btn-secondary" data-admin data-write aria-label="Move ${escapeHtml(c.name)} left" title="Move left" ${i === 0 ? 'disabled' : ''} onclick="SettingsPage.moveDocColumn('${c.key}', -1)">&#9650;</button>
+                    <button type="button" class="btn btn-sm btn-secondary" data-admin data-write aria-label="Move ${escapeHtml(c.name)} right" title="Move right" ${i >= printed - 1 ? 'disabled' : ''} onclick="SettingsPage.moveDocColumn('${c.key}', 1)">&#9660;</button>` : ''}</td>
+            </tr>`).join('');
+        const lines = layout.lines.map(l => `<tr data-doc-line="${l.key}">
+                <td><input type="checkbox" id="doc-line-${l.key}" aria-label="Print ${escapeHtml(l.name)}" ${l.print ? 'checked' : ''}${off} onchange="SettingsPage.docTemplateTicked()"></td>
+                <th scope="row">${escapeHtml(l.name)}</th>
+                <td>${l.label === null ? '' : words('doc-line-label-' + l.key, l.label, l.name + ' label', '')}</td>
+                <td></td>
+            </tr>`).join('');
+        box.innerHTML = `<table>
+                <thead><tr><th scope="col">Print</th><th scope="col">Columns</th><th scope="col">Heading</th><th scope="col">Order</th></tr></thead>
+                <tbody>${columns}</tbody>
+                <thead><tr><th scope="col">Print</th><th scope="col">Other lines</th><th scope="col" colspan="2">Label</th></tr></thead>
+                <tbody><tr><td></td><th scope="row">Title</th><td>${words('doc-title', layout.title, 'Title', '')}</td><td></td></tr>${lines}</tbody>
+            </table>`;
+    },
+
+    // The choices on the page as the setting's JSON, into its hidden field
+    _keepDocTemplate() {
+        const state = SettingsPage._docTemplate;
+        const layout = state.layout;
+        const field = document.getElementById('doc-template-' + state.kind);
+        if (!layout || !field) return;
+        const el = id => document.getElementById(id);
+        const typed = (id, was) => (el(id) ? el(id).value.trim() : was || '');
+        const columns = layout.columns
+            .filter(c => c.fixed || (el('doc-col-' + c.key) && el('doc-col-' + c.key).checked))
+            .map(c => ({ key: c.key, title: typed('doc-col-title-' + c.key, c.title) }));
+        const lines = {};
+        for (const l of layout.lines) {
+            lines[l.key] = { print: !!(el('doc-line-' + l.key) && el('doc-line-' + l.key).checked) };
+            if (l.label !== null) lines[l.key].label = typed('doc-line-label-' + l.key, l.label);
+        }
+        field.value = JSON.stringify({ title: typed('doc-title', layout.title), columns, lines });
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+
+    docTemplateTicked() {
+        SettingsPage._keepDocTemplate();
+        return SettingsPage._loadDocTemplate({});
+    },
+
+    // while typing, the words stay as typed and the sample follows
+    docTemplateTyped() {
+        SettingsPage._keepDocTemplate();
+        clearTimeout(SettingsPage._docTemplate.timer);
+        SettingsPage._docTemplate.timer = setTimeout(() => SettingsPage._loadDocTemplate({ keepFields: true }), 300);
+    },
+
+    moveDocColumn(key, by) {
+        const columns = SettingsPage._docTemplate.layout.columns;
+        const i = columns.findIndex(c => c.key === key);
+        const j = i + by;
+        if (i < 0 || j < 0 || j >= columns.length) return;
+        [columns[i], columns[j]] = [columns[j], columns[i]];
+        return SettingsPage.docTemplateTicked();
     },
 
     testPrintCheck() {

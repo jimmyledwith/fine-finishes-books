@@ -82,6 +82,10 @@ SETTINGS_KEPT = {
     # listed it once its loader showed it through SettingsPage._showSection,
     # #725; its stand-in observer sees no attribute changes.)
     "#settings-find": [],
+    # which form's template is shown: it reads the template and its sample
+    "Invoice Template › #doc-template-kind": [
+        ("GET", "/api/settings/document-template?kind=estimate", None, 200)
+    ],
     "Company": [],
     "Sales documents": [],
     "Email": [],
@@ -263,6 +267,17 @@ SETTINGS_TAKEN = {
         "PUT",
         "/api/settings",
         {"check_stock": "preprinted", "check_position": "top"},
+    ),
+    # a ready-made invoice or estimate template, put in the form
+    "Invoice Template › Use the QuickBooks layout": (
+        "PUT",
+        "/api/settings",
+        {"invoice_template": ""},
+    ),
+    "Invoice Template › Use the standard layout": (
+        "PUT",
+        "/api/settings",
+        {"invoice_template": ""},
     ),
     # the check face's per-field layout (#749) is a company setting, saved
     # and cleared with the rest: an administrator's, like the nudges
