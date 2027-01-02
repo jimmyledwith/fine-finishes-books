@@ -341,7 +341,7 @@ const CustomersPage = {
 
         // The page's own address (#/customers/12, App.routes): Back from a
         // report opened below returns here, a reload keeps the page.
-        openModal(`${T('Customer')} — ${customer.name}`, html + (typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('customer', customer.id)));
+        openModal(`${T('Customer')} — ${customer.name}`, html + (typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('customer', customer.id)), { fill: true, full: true });
         App.documentAddress(`#/customers/${customer.id}`);  // after the dialog: it marks it as its own
     },
 
@@ -551,7 +551,7 @@ const CustomersPage = {
                     <button type="submit" class="btn btn-primary">Save ${T('Customer')}</button>
                     ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html(T('customer'))}
                 </div>
-            </form>`);
+            </form>`, { fill: true, full: true });
     },
 
     // The parent picked, or none: "Bill with parent" is offered only

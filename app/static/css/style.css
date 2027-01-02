@@ -2093,21 +2093,27 @@ a:hover { text-decoration: underline; }
    state and ZIP on one row */
 /* beside two rows of boxes, so the next ones fill in next to it */
 .form-grid > .bill-to { grid-row: span 2; }
+/* The customer with the job right under it, first on a sales form */
+.form-grid > .customer-job { grid-row: span 2; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .bill-to input { display: block; width: 100%; margin-bottom: 4px; }
 .bill-to .bill-to-city { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 4px; }
 .bill-to .bill-to-city input { min-width: 0; margin-bottom: 0; }
 .modal.modal--full { display: flex; flex-direction: column; height: calc(100% - 6px); }
 .modal.modal--full > .modal-header { flex: none; }
 .modal.modal--full > #modal-body { flex: 1 0 auto; display: flex; flex-direction: column; }
-#invoice-form { flex: 1 0 auto; display: flex; flex-direction: column; }
-#invoice-form > * { flex: none; }
-#invoice-form > .form-actions { margin-top: auto; }
+.modal--full .sheet-form { flex: 1 0 auto; display: flex; flex-direction: column; }
+.modal--full .sheet-form > * { flex: none; }
+.modal--full .sheet-form > .btn { align-self: flex-start; }
+.modal.modal--full.modal--wide { max-width: none; }
+.modal--full .sheet-form > .form-actions { margin-top: auto; }
+.modal--full #modal-body > .bill-with-summary { flex: 1 0 auto; align-items: stretch; }
+.modal--full .bill-with-summary__form { display: flex; flex-direction: column; }
 #invoice-form #tm-table .tm-date { width: 130px; }
 #invoice-form #tm-table .tm-num { width: 90px; }
 @media screen and (min-width: 1100px) {
-    #invoice-form .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .modal--full .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     #inv-lines td:first-child { width: 18%; }
-    #inv-lines td:nth-child(2) { width: 38%; }
+    #inv-lines td:nth-child(2) { width: 46%; }
     #inv-job-costs .jc-all { width: 50px; }
     #inv-lines .line-qty, #inv-lines .line-rate { min-width: 80px; }
 }
@@ -2771,6 +2777,22 @@ a:hover { text-decoration: underline; }
     box-shadow: inset 1px 1px 2px rgba(0,0,0,0.08);
 }
 
+/* Lines as a sheet (line_sheet.js): blue and white rows to the window's
+   foot, a line between the columns, and a box that shows its edge only
+   while it is pointed at or typed in */
+.line-sheet { border-collapse: collapse; }
+.line-sheet th[title^="Sales tax applies"] { width: 44px; }
+.line-sheet > tbody > tr > td { border-right: 1px solid var(--gray-300); border-bottom: 0; padding: 1px 2px; }
+.line-sheet > tbody > tr:nth-child(even) > td { background: rgba(70, 140, 255, 0.13); }
+.line-sheet > tbody.line-sheet-blank > tr > td { background: none; cursor: text; padding: 0; }
+.line-sheet > tbody.line-sheet-blank > tr.line-sheet-odd > td { background: rgba(70, 140, 255, 0.13); }
+.line-sheet > tbody input:not([type="checkbox"]):not(:focus), .line-sheet > tbody select:not(:focus) { border-color: transparent; box-shadow: none; }
+html:not([data-theme="dark"]) .line-sheet > tbody input:not([type="checkbox"]):not(:focus), html:not([data-theme="dark"]) .line-sheet > tbody select:not(:focus) { background-color: transparent; }
+.line-sheet > tbody tr:hover input:not([type="checkbox"]):not(:focus), .line-sheet > tbody tr:hover select:not(:focus) { border-color: var(--input-border); }
+/* the words a line is known by take the width a large window has to give */
+@media screen and (min-width: 1700px) {
+    #est-lines td:nth-child(2), #bill-lines td:nth-child(3) { width: 26%; }
+}
 .line-items-table .col-qty    { width: 60px; }
 .line-items-table .col-rate   { width: 80px; }
 .line-items-table .col-amount { width: 80px; text-align: right; white-space: nowrap; }

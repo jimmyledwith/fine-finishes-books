@@ -1061,7 +1061,7 @@ def test_a_rows_boxes_line_up_with_a_tag_under_one_of_them(
 ):
     """A billed cost's tag hangs under its description; the boxes, the amount
     and the buttons of the row stay on one line. The boxes after Bill To fill
-    in beside it."""
+    in beside it, and Job is under Customer."""
     page, handled = _open(browser, company)
     middles = """(sel) => [...document.querySelector(sel).cells]
         .map(c => [...c.querySelectorAll('input, select, button')].find(e => e.offsetWidth > 0))
@@ -1082,9 +1082,9 @@ def test_a_rows_boxes_line_up_with_a_tag_under_one_of_them(
         tops = page.evaluate(
             """() => { const t = (e) => Math.round(e.closest('.form-group').getBoundingClientRect().top);
             const f = document.getElementById('invoice-form');
-            return [t(f.bill_address1), t(f.po_number), t(f.job_id), f.bill_address1.closest('.form-group').getBoundingClientRect().bottom]; }"""
+            return [t(f.bill_address1), t(f.tax_rate), t(f.customer_id), t(f.job_id), f.bill_address1.closest('.form-group').getBoundingClientRect().bottom]; }"""
         )
-        assert tops[0] == tops[1] < tops[2] < tops[3]
+        assert tops[0] < tops[1] < tops[4] and tops[2] < tops[3] < tops[0]
         if os.environ.get("ROW_SHOT"):
             page.evaluate("() => document.getElementById('splash')?.remove()")
             page.screenshot(path=os.environ["ROW_SHOT"])
@@ -1263,5 +1263,115 @@ def test_a_job_is_added_from_the_estimate_and_the_invoice(
         (fence,) = jobs("Sample fence")
         assert fence["status"] == "in_progress"
         assert page.input_value(JOB) == str(fence["id"])
+    finally:
+        page.close()
+
+
+def test_the_job_is_right_under_the_customer(browser, company, job, client):
+    page, handled = _open(browser, company)
+    # (the start-up notice keeps Tab to itself)
+    page.evaluate("() => document.getElementById('splash')?.remove()")
+    try:
+        for hash_, call, customer in (
+            ("#/estimates", "EstimatesPage.showForm()", "#est-customer-select"),
+            ("#/invoices", "InvoicesPage.showForm()", "#inv-customer-select"),
+            ("#/sales-receipts", "SalesReceiptsPage.showForm()", "#sr-customer-select"),
+        ):
+            _visit(page, handled, hash_)
+            _form(page, handled, call)
+            first, second = page.evaluate(
+                """(customer) => [customer, '#modal select[name="job_id"]'].map(s => {
+                    const r = document.querySelector(s).closest('.form-group').getBoundingClientRect();
+                    return [Math.round(r.left), Math.round(r.top), Math.round(r.bottom)]; })""",
+                customer,
+            )
+            assert second[0] == first[0], hash_
+            assert 0 <= second[1] - first[2] <= 20, (hash_, first, second)
+            # and the next box Tab goes to
+            page.locator(f"#modal .form-group:has({customer}) .cbx-input").focus()
+            page.keyboard.press("Tab")
+            assert page.evaluate(
+                "() => !!document.activeElement.closest('.form-group')"
+                ".querySelector('select[name=job_id]')"
+            ), hash_
+    finally:
+        page.close()
+
+
+def test_the_lines_are_a_sheet_that_fills_the_window(browser, company, job, client):
+    """Blank rows under the lines that are not lines: a click or Tab starts
+    one, one left untouched goes, and none is saved."""
+    page, handled = _open(browser, company)
+    page.evaluate("() => document.getElementById('splash')?.remove()")
+
+    def count():
+        return page.evaluate(
+            "() => [document.querySelectorAll('#est-lines > tr').length,"
+            " document.querySelectorAll('.line-sheet-blank > tr').length]"
+        )
+
+    def fills():
+        return page.evaluate(
+            """() => { const m = document.getElementById('modal').getBoundingClientRect();
+            return [innerWidth - m.width, innerHeight - m.bottom]; }"""
+        )
+
+    try:
+        page.set_viewport_size({"width": 1700, "height": 1000})
+        _visit(page, handled, "#/estimates")
+        _form(page, handled, "EstimatesPage.showForm()")
+        side, foot = fills()
+        assert 0 <= side <= 20 and 0 <= foot <= 20
+        real, blank = count()
+        assert real == 1 and real + blank >= 10
+        _pick(page, "#est-customer-select", job["customer"])
+
+        # a click on any blank row goes to the next line, in that column
+        cell = ".line-sheet-blank > tr:nth-child(4) > td:nth-child(2)"
+        page.click(cell)
+        page.keyboard.type("Prep and paint")
+        assert count() == [real, blank]
+        page.fill("#est-lines .line-rate", "50")
+        page.click(cell)
+        settle(page, handled)
+        assert count() == [2, blank - 1]
+        assert page.evaluate("() => document.activeElement.className").startswith(
+            "line-desc"
+        )
+        # left untouched, it goes
+        page.focus("#est-form textarea[name=notes]")
+        page.wait_for_function(
+            "() => document.querySelectorAll('#est-lines > tr').length === 1"
+        )
+        assert count() == [1, blank]
+        # Tab from the line's last box starts the next one at Item
+        page.focus("#est-lines .line-taxable")
+        page.keyboard.press("Tab")
+        page.wait_for_function(
+            "() => document.activeElement.closest('#est-lines > tr:nth-child(2) > td:first-child')"
+        )
+        # saved with the caret in it, the estimate has the one line
+        before = {e["id"] for e in client.get("/api/estimates").json()}
+        page.evaluate("() => document.getElementById('est-form').requestSubmit()")
+        settle(page, handled)
+        (est,) = [
+            e for e in client.get("/api/estimates").json() if e["id"] not in before
+        ]
+        lines = client.get(f"/api/estimates/{est['id']}").json()["lines"]
+        assert [x["description"] for x in lines] == ["Prep and paint"]
+
+        # a taller window has more rows
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, "InvoicesPage.showForm()")
+        rows = "() => document.querySelectorAll('.line-sheet-blank > tr').length"
+        short = page.evaluate(rows)
+        page.set_viewport_size({"width": 1700, "height": 1400})
+        page.wait_for_function(f"(n) => ({rows})() > n + 8", arg=short, timeout=5000)
+        assert (
+            page.evaluate(
+                "() => { const b = document.getElementById('modal'); return b.scrollHeight - b.clientHeight; }"
+            )
+            <= 1
+        )
     finally:
         page.close()

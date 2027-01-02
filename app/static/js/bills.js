@@ -109,7 +109,7 @@ const BillsPage = {
                 <button class="btn btn-secondary" onclick="window.open('/api/bills/${bill.id}/pdf','_blank')">Save PDF</button>
                 <button class="btn btn-secondary" onclick="window.open('/api/bills/${bill.id}/print-preview','_blank')">Print</button>
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-            </div>`);
+            </div>`, { fill: true, full: true });
         // the document's own address, so Back returns to the list and the Open group lists it (NEW-164)
         if (App.documentAddress) App.documentAddress(`#/bills/${Number(id)}`);
         BillsPage.loadAttachments(bill.id);
@@ -1330,7 +1330,7 @@ const BillsPage = {
                     <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
                     <button type="submit" class="btn btn-primary">Pay Selected Bills</button>
                 </div>
-            </form>`);
+            </form>`, { fill: true, full: true });
 
         // Auto-fill payment amount on check: the balance less the
         // discount the vendor's terms offer while its date has not passed

@@ -131,7 +131,7 @@ const EstimatesPage = {
                 ${est.status !== 'converted' && est.status !== 'void' && !(construction && (est.bills_by_pay_app || est.status === 'rejected')) ? `<button class="btn btn-primary" onclick="EstimatesPage.convert(${est.id})">Convert to ${T('Invoice')}</button>` : ''}
                 ${EstimatesPage.canVoid(est) ? `<button data-destructive class="btn btn-danger" onclick="EstimatesPage.void(${est.id})">Void Estimate</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-            </div>`);
+            </div>`, { fill: true, full: true });
         InvoicesPage.loadAttachments('estimate', est.id);
     },
 
@@ -370,6 +370,7 @@ const EstimatesPage = {
         openModal(id ? 'Edit Estimate' : 'New Estimate', `
             <form id="est-form" onsubmit="EstimatesPage.save(event, ${id})">
                 <div class="form-grid">
+                    <div class="customer-job">
                     <div class="form-group"><label>${T('Customer')} *</label>
                         <select name="customer_id" id="est-customer-select" required onchange="EstimatesPage.customerSelected(this.value)"><option value="">Select...</option><option value="__new__">+ ${T('New Customer')}</option>${custOpts}</select>
                         <div id="est-new-customer-form" style="display:none; margin-top:8px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light);">
@@ -382,6 +383,7 @@ const EstimatesPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="EstimatesPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    ${jobGroup}</div>
                     ${numberGroup}
                     <div class="form-group"><label>Date *</label>
                         <input name="date" type="date" required value="${est.date}"></div>
@@ -393,7 +395,7 @@ const EstimatesPage = {
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((est.tax_rate || 0) * 100).toFixed(4)}"
                             oninput="EstimatesPage.recalc()"></div>
-                    ${classGroup}${jobGroup}${TaxExempt.switchHtml(!!est.tax_exempt, 'EstimatesPage.recalc()')}
+                    ${classGroup}${TaxExempt.switchHtml(!!est.tax_exempt, 'EstimatesPage.recalc()')}
                 </div>
                 <h3 style="margin:16px 0 8px; font-size:14px; color:var(--gray-600);">Line Items</h3>
                 <div class="table-container table-container--scroll"><table class="line-items-table">

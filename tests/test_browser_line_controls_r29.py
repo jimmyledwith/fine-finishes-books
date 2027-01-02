@@ -966,6 +966,10 @@ def test_the_first_press_on_a_line_button_lands_while_its_long_description_shows
         # just been added at the bottom: closing the copy shortens the
         # dialog, the scroll comes back by up to the copy's height, and the
         # row moves down under the pointer
+        # (without the sheet's blank rows, which would end it further down)
+        page.evaluate(
+            "() => document.querySelector('.line-sheet-blank').replaceChildren()"
+        )
         scrolled = page.evaluate(SCROLL_TO_END, sel)
         before = page.evaluate(ROW_BOX, [sel, 1])
         assert before["full"] > before["h"] and scrolled > before["h"], (
