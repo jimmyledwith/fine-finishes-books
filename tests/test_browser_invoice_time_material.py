@@ -1054,3 +1054,44 @@ def test_an_estimate_line_takes_the_estimating_rate_and_never_the_cost(
             _form(page, handled, f"ItemsPage.showForm({priced})")
     finally:
         page.close()
+
+
+def test_a_rows_boxes_line_up_with_a_tag_under_one_of_them(
+    browser, company, job, client
+):
+    """A billed cost's tag hangs under its description; the boxes, the amount
+    and the buttons of the row stay on one line. The boxes after Bill To fill
+    in beside it."""
+    page, handled = _open(browser, company)
+    middles = """(sel) => [...document.querySelector(sel).cells]
+        .map(c => [...c.querySelectorAll('input, select, button')].find(e => e.offsetWidth > 0))
+        .filter(Boolean).map(e => { const r = e.getBoundingClientRect();
+            return (r.top + r.bottom) / 2; })"""
+    try:
+        page.set_viewport_size({"width": 1700, "height": 1250})
+        _visit(page, handled, "#/invoices")
+        _new(page, handled, job, job["job"])
+        page.wait_for_function(PANEL)
+        page.evaluate(ADD)
+        settle(page, handled)
+        row = "#inv-lines tr:has(.line-job-cost)"
+        assert page.locator(row).count()
+        for sel in (row, "#inv-lines tr"):
+            at = page.evaluate(middles, sel)
+            assert max(at) - min(at) <= 4, (sel, at)
+        tops = page.evaluate(
+            """() => { const t = (e) => Math.round(e.closest('.form-group').getBoundingClientRect().top);
+            const f = document.getElementById('invoice-form');
+            return [t(f.bill_address1), t(f.po_number), t(f.job_id), f.bill_address1.closest('.form-group').getBoundingClientRect().bottom]; }"""
+        )
+        assert tops[0] == tops[1] < tops[2] < tops[3]
+        if os.environ.get("ROW_SHOT"):
+            page.evaluate("() => document.getElementById('splash')?.remove()")
+            page.screenshot(path=os.environ["ROW_SHOT"])
+            for kind, name in (("Estimates", "est"), ("Bills", "bill")):
+                _visit(page, handled, f"#/{kind.lower()}")
+                _form(page, handled, f"{kind}Page.showForm()")
+                page.evaluate("() => document.getElementById('splash')?.remove()")
+                page.screenshot(path=f"/tmp/row_{name}.png")
+    finally:
+        page.close()
