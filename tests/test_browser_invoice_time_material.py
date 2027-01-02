@@ -1126,10 +1126,13 @@ def test_the_invoice_template_is_chosen_beside_its_sample(
 
     try:
         _visit(page, handled, "#/settings")
-        page.evaluate(
-            "() => document.getElementById('settings-doc-template').hidden = false"
+        # the sample is not asked for until its section is looked at
+        assert page.locator("#doc-col-rate").count() == 0
+        page.evaluate("""() => { SettingsPage.openGroup('sales');
+                document.getElementById('settings-doc-template').scrollIntoView(); }""")
+        page.wait_for_function(
+            "() => SettingsPage._docTemplate.asked > 0", timeout=5000
         )
-        page.wait_for_selector("#doc-col-rate", state="attached")
         until(["Description", "Qty", "Rate", "Amount"])
         assert page.evaluate("() => SettingsPage.isDirty()") is False
         page.evaluate("() => SettingsPage.useDocTemplate('quickbooks')")

@@ -870,7 +870,7 @@ const SettingsPage = {
             SettingsPage.loadReminderRules();
             SettingsPage.loadInvoiceMessages();
             if (Terms.isNonprofit()) SettingsPage.loadInvoiceMessages('giving_statement');
-            SettingsPage.showDocTemplate('invoice');
+            SettingsPage.readyDocTemplate();
             SettingsPage.loadPaymentTerms();
             SettingsPage.loadAiConfig();
             SettingsPage.loadCheckBankDetails();
@@ -5164,7 +5164,7 @@ const SettingsPage = {
                     <div class="doc-template">
                         <div class="doc-template-choices">
                             <label for="doc-template-kind">Form</label>
-                            <select id="doc-template-kind" data-readonly-ok onchange="SettingsPage.showDocTemplate(this.value)">
+                            <select id="doc-template-kind" onchange="SettingsPage.showDocTemplate(this.value)">
                                 ${kinds.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}
                             </select>
                             <div class="doc-template-presets">
@@ -5174,10 +5174,21 @@ const SettingsPage = {
                             <div id="doc-template-fields" aria-describedby="settings-doc-template-help"></div>
                             <div id="doc-template-error" role="alert"></div>
                         </div>
-                        <div class="doc-template-paper">
-                            <iframe id="doc-template-sample" sandbox="" title="Sample of the printed form" tabindex="-1"></iframe>
-                        </div>
+                        <div class="doc-template-paper" id="doc-template-paper"></div>
                     </div>`;
+    },
+
+    // The sample is asked for when its section comes into view
+    readyDocTemplate() {
+        const box = document.querySelector('.doc-template');
+        if (!box || typeof IntersectionObserver === 'undefined') return;
+        const seen = new IntersectionObserver(entries => {
+            if (!entries.some(e => e.isIntersecting)) return;
+            seen.disconnect();
+            if (!SettingsPage._docTemplate.asked) SettingsPage.showDocTemplate('invoice');
+        }, { rootMargin: '400px' });
+        SettingsPage._docTemplate = { kind: 'invoice', layout: null, asked: 0, timer: null };
+        seen.observe(box);
     },
 
     showDocTemplate(kind) {
@@ -5205,6 +5216,10 @@ const SettingsPage = {
             if (error) error.textContent = '';
             state.layout = r.layout;
             if (!keepFields) SettingsPage._drawDocTemplate();
+            const paper = document.getElementById('doc-template-paper');
+            if (paper && !document.getElementById('doc-template-sample')) {
+                paper.innerHTML = '<iframe id="doc-template-sample" sandbox="" title="Sample of the printed form" tabindex="-1"></iframe>';
+            }
             const frame = document.getElementById('doc-template-sample');
             if (frame) frame.srcdoc = r.html;
             // opening the page, or the other form, changes nothing to save
@@ -5233,7 +5248,7 @@ const SettingsPage = {
         const box = document.getElementById('doc-template-fields');
         const layout = SettingsPage._docTemplate.layout;
         if (!box || !layout) return;
-        const off = SettingsPage._isAdmin() ? '' : ' disabled';
+        const off = ' data-admin';
         const words = (id, value, label, what) => `<input id="${id}" type="text" maxlength="40" value="${escapeHtml(value)}" aria-label="${escapeHtml(label)}"${what}${off} oninput="SettingsPage.docTemplateTyped()">`;
         const printed = layout.columns.filter(c => c.print && c.key !== 'amount').length;
         const columns = layout.columns.map((c, i) => `<tr data-doc-column="${c.key}">
@@ -5253,7 +5268,7 @@ const SettingsPage = {
         box.innerHTML = `<table>
                 <thead><tr><th scope="col">Print</th><th scope="col">Columns</th><th scope="col">Heading</th><th scope="col">Order</th></tr></thead>
                 <tbody>${columns}</tbody>
-                <thead><tr><th scope="col">Print</th><th scope="col">Other lines</th><th scope="col">Label</th><th></th></tr></thead>
+                <thead><tr><th scope="col">Print</th><th scope="col">Other lines</th><th scope="col" colspan="2">Label</th></tr></thead>
                 <tbody><tr><td></td><th scope="row">Title</th><td>${words('doc-title', layout.title, 'Title', '')}</td><td></td></tr>${lines}</tbody>
             </table>`;
     },

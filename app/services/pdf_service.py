@@ -362,6 +362,8 @@ _jinja_env = Environment(
 )
 _jinja_env.template_class = _PrintedTemplate
 _jinja_env.globals["_sb_local_template"] = _mark_local_drawn
+# which columns and lines print (Settings, Invoice Template)
+_jinja_env.globals["document_layout"] = doc_template.for_print
 # What a printed document calls the product: the name with this edition's
 # year, for every footer (app/__init__.py).
 _jinja_env.globals["product_name"] = EDITION_NAME
@@ -1279,11 +1281,6 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
     context.setdefault("paper_size", paper_size_of(company_settings))
     # how big the logo prints, from the setting (invoice_logo_size)
     context.setdefault("logo_size", logo_size_of(company_settings))
-    # which columns and lines print (Settings, Invoice Template)
-    for kind in ("invoice", "estimate"):
-        if template_name == f"{kind}_pdf.html":
-            context["layout"] = doc_template.for_print(kind, company_settings)
-            context["plain_layout"] = doc_template.for_print(kind, None)
     terms = terms_for(company_settings)
     if "last_line_cut" in context:
         return template.render(company=company_settings, terms=terms, **context)
