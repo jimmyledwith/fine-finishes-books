@@ -1807,11 +1807,15 @@ function openModal(title, html, opts) {
     modal.classList.toggle('modal--jobs', !!(opts && opts.jobs));  // a bill's Job column
     // opts.fill: as large as the window allows (a report asked to fill it,
     // #1785); the overlay gives up its margin at the top for it
-    const fill = !!(opts && opts.fill);
+    // A form with lines on it (an estimate, an invoice, a bill) is a screen
+    // of its own: it fills the window whatever its page asked for
+    const sheet = $('#modal-body').querySelector('form .line-items-table');
+    const fill = !!(opts && opts.fill) || !!sheet;
     modal.classList.toggle('modal--fill', fill);
     $('#modal-overlay').classList.toggle('modal-overlay--fill', fill);
     // opts.full: with fill, the window's whole height however short the form
-    modal.classList.toggle('modal--full', fill && !!opts.full);
+    modal.classList.toggle('modal--full', fill && (!!sheet || !!opts.full));
+    if (sheet) sheet.closest('form').classList.add('sheet-form');
     // No address of its own until the router gives it one (a document, a
     // page, a report view: App.dialogAddressed); over a plain form the
     // toolbar's Back is inert, and sits under the overlay (App.syncBack).

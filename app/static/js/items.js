@@ -355,7 +355,7 @@ const ItemsPage = {
                     <button type="submit" class="btn btn-primary">Save Item</button>
                     ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('item')}
                 </div>
-            </form>`);
+            </form>`, { fill: true, full: true });
 
         // Wire conditional visibility: fieldset shown only for product/material;
         // detail grid shown only when the track checkbox is on.

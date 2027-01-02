@@ -226,7 +226,7 @@ const VendorsPage = {
 
         // The page's own address (#/vendors/3, App.routes): Back from a
         // report opened below returns here, a reload keeps the page.
-        openModal(`Vendor — ${vendor.name}`, html + (typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('vendor', vendor.id)));
+        openModal(`Vendor — ${vendor.name}`, html + (typeof activityPanelHtml === 'undefined' ? '' : activityPanelHtml('vendor', vendor.id)), { fill: true, full: true });
         App.documentAddress(`#/vendors/${vendor.id}`);  // after the dialog: it marks it as its own
     },
 
@@ -483,7 +483,7 @@ const VendorsPage = {
                     <button type="submit" class="btn btn-primary">Save Vendor</button>
                     ${id || typeof SaveAndNew === 'undefined' ? '' : SaveAndNew.html('vendor')}
                 </div>
-            </form>`);
+            </form>`, { fill: true, full: true });
     },
 
     // A 1099 type describes a 1099 vendor only: the server clears it on any

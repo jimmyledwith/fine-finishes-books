@@ -2465,7 +2465,7 @@ const JobsPage = {
                     <button type="submit" class="btn btn-primary">Save ${T('Job')}</button>
                 </div>
             </form>`;
-        openModal(id ? `Edit ${T('Job')}` : `New ${T('Job')}`, html);
+        openModal(id ? `Edit ${T('Job')}` : `New ${T('Job')}`, html, { fill: true, full: true });
     },
 
     // What a job can go under: the customer, or one of the customer's jobs

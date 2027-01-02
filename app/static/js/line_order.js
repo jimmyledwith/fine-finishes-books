@@ -53,6 +53,8 @@ const LineOrder = {
             new MutationObserver(() => LineOrder.refresh(tbody)).observe(tbody, { childList: true });
         }
         LineOrder.refresh(tbody);
+        // in a dialog, blank rows under the lines, to type the next one in
+        if (typeof LineSheet !== 'undefined') LineSheet.attach(tbody, opts);
     },
 
     // A grid's lines, in order: its rows but the ones that belong to a line.

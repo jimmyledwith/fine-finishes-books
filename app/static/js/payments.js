@@ -114,7 +114,7 @@ const PaymentsPage = {
                 <button class="btn btn-secondary" onclick="Donors.emailAcknowledgment('payment', ${p.id})">Email Acknowledgment</button>` : ''}
                 ${!p.is_voided ? `<button data-destructive class="btn btn-danger" onclick="PaymentsPage.void(${p.id}, ${p.has_provider_fee ? 'true' : 'false'})">Void Payment</button>` : ''}
                 <button class="btn btn-secondary" onclick="closeModal()">Close</button>
-            </div>`);
+            </div>`, { fill: true, full: true });
         if (typeof RecordAttachments !== 'undefined') RecordAttachments.load($('#modal-body'));
         // the document's own address, so Back returns to the list and the Open group lists it (NEW-164)
         if (App.documentAddress) App.documentAddress(`#/payments/${Number(id)}`);
@@ -383,7 +383,7 @@ const PaymentsPage = {
                     <button type="submit" class="btn btn-primary" data-write data-save-new
                         title="Save this payment and start the next one">Save &amp; New</button>
                 </div>
-            </form>`);
+            </form>`, { fill: true, full: true });
         // If we opened from the customer details flow, the customer is
         // already selected but the change event didn't fire — trigger the
         // invoice list manually so the operator sees the unpaid invoices.
