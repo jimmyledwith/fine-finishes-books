@@ -167,6 +167,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
     company_fixture,
     settle,
+    in_2026,
 )
 from tests.splash import NO_SPLASH  # noqa: E402
 
@@ -295,6 +296,7 @@ def test_the_page_s_enter_bill_and_pay_bills_carry_the_vendor(browser, company, 
         page.close()
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_the_search_box_narrows_the_list_and_the_page_has_the_history(
     browser, company, books
 ):

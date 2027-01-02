@@ -875,6 +875,29 @@ const EstimatesPage = {
         if (!row || !LineOrder.removeLine(row, () => EstimatesPage.recalc())) EstimatesPage.recalc();
     },
 
+    // A line on an item is priced at its estimating rate, or its billing rate
+    // when it has none (0 is a rate). A bid line with a cost is priced from
+    // the cost, so there the item's cost is shown faint and left out: what is
+    // paid for the work is not what it is quoted at. Typing a cost still
+    // prices the line from it. A line marked up from its cost (Markup per
+    // line) keeps doing that unless the item has an estimating rate.
+    priceFromItem(row, item) {
+        const set = item.estimating_rate !== null && item.estimating_rate !== undefined && item.estimating_rate !== '';
+        const rate = row.querySelector('.line-rate');
+        const cost = row.querySelector('.line-unit-cost');
+        const unit = row.querySelector('.line-unit');
+        if (unit && item.estimating_unit) unit.value = item.estimating_unit;
+        if (cost) cost.placeholder = 'cost';
+        if (!rate || !(set || (Number(item.rate) > 0 && !EstimatesPage.isLineMarkup()))) return;
+        if (cost && Terms.isConstruction()) {
+            if (Number(item.cost)) cost.placeholder = `cost ${Number(item.cost)}`;
+            cost.value = '';
+        }
+        // unlocked first: recalc empties a rate that was following a cost
+        rate.readOnly = false;
+        rate.value = Number(set ? item.estimating_rate : item.rate);
+    },
+
     itemSelected(idx) {
         const row = $(`[data-eline="${idx}"]`);
         if (row && ItemQuickAdd.selected(row.querySelector('.line-item'), EstimatesPage._items, () => EstimatesPage.itemSelected(idx))) return;
@@ -884,6 +907,7 @@ const EstimatesPage = {
             // when the item carries none, and the user can overwrite it
             const cost = row.querySelector('.line-unit-cost');
             if (cost) cost.value = item.cost && Number(item.cost) !== 0 ? item.cost : '';
+            EstimatesPage.priceFromItem(row, item);
             EstimatesPage.recalc();
         }
     },

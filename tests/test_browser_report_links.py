@@ -53,6 +53,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
     company_fixture,
     settle,
+    in_2026,
 )
 from tests.splash import NO_SPLASH  # noqa: E402
 
@@ -351,6 +352,7 @@ def _hrefs(page, group):
     )
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_the_customer_page_invoice_rows_open_the_invoice_and_its_reports_open_for_the_customer(
     browser, company, books
 ):
@@ -390,7 +392,7 @@ def test_the_customer_page_invoice_rows_open_the_invoice_and_its_reports_open_fo
         assert page.evaluate(TITLE) == "Accounts Receivable Aging"
         q = _query(_hash(page))
         assert q["customer_id"] == str(cid) and q["period"] == "this_year_to_date"
-        assert q["as_of_date"] == dt.date.today().isoformat()
+        assert q["as_of_date"] == dt.date(2026, 12, 31).isoformat()
         current = page.locator('#report-content tr[aria-current="true"]')
         assert current.count() == 1 and "Salt & Pine" in current.text_content()
         assert page.evaluate(FOCUSED_KEY) == f"customer:{cid}"
@@ -647,6 +649,7 @@ def _drill(page):
     page.wait_for_selector("#drilldown-body table")
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_the_drill_down_re_dates_in_place_and_its_selects_re_scope_it(
     browser, company, books
 ):
@@ -685,7 +688,7 @@ def test_the_drill_down_re_dates_in_place_and_its_selects_re_scope_it(
         q = _query(_hash(page))
         assert q["account_id"] == str(cogs["id"]) and q["from"] == "profit-loss"
         assert q["period"] == "this_year_to_date"
-        assert q["start_date"] == f"{dt.date.today().year}-01-01"
+        assert q["start_date"] == f"{dt.date(2026, 12, 31).year}-01-01"
         assert _history(page) == length
         assert "Jan 1, " in page.text_content("#drilldown-body p")
 

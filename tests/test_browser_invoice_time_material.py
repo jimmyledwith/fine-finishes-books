@@ -986,3 +986,71 @@ def test_a_check_is_written_on_a_form_like_a_check(
         ) == ["preprinted", "top"]
     finally:
         page.close()
+
+
+def test_an_estimate_line_takes_the_estimating_rate_and_never_the_cost(
+    browser, company, job, client
+):
+    def item(name, **more):
+        body = {"name": name, "item_type": "service", "rate": 45, "cost": 20, **more}
+        return _ok(company.post("/api/items", json=body))["id"]
+
+    priced = item("Sample walls", estimating_rate=2.5, estimating_unit="SF")
+    plain = item("Sample trim")
+    free = item("Sample touch up", estimating_rate=0)
+    page, handled = _open(browser, company)
+    line = """() => { const r = document.querySelector('#est-lines tr');
+        const v = (c) => r.querySelector(c).value;
+        return [v('.line-rate'), v('.line-unit-cost'), v('.line-unit')]; }"""
+    try:
+        _visit(page, handled, "#/estimates")
+        _form(page, handled, "EstimatesPage.showForm()")
+        _pick(page, "#est-customer-select", job["customer"])
+        for picked, shown in (
+            (plain, ["45", "", ""]),
+            (free, ["0", "", ""]),
+            (priced, ["2.5", "", "SF"]),
+        ):
+            _pick(page, "#est-lines .line-item", picked)
+            assert page.evaluate(line) == shown
+        assert (
+            page.get_attribute("#est-lines .line-unit-cost", "placeholder") == "cost 20"
+        )
+        page.fill("#est-lines .line-qty", "100")
+        # a cost typed in still prices the line, and clearing it frees the rate
+        page.fill("#est-lines .line-unit-cost", "30")
+        assert page.evaluate(line)[0] == "30"
+        page.fill("#est-lines .line-unit-cost", "")
+        page.fill("#est-lines .line-rate", "2.5")
+        page.evaluate("() => document.getElementById('est-form').requestSubmit()")
+        settle(page, handled)
+        page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+        est = next(
+            e
+            for e in client.get("/api/estimates").json()
+            if e["customer_id"] == job["customer"]
+        )
+        assert float(est["total"]) == 250
+        # an invoice line on the same item is at the billing rate
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, "InvoicesPage.showForm()")
+        _pick(page, "#inv-lines .line-item", priced)
+        assert float(page.input_value("#inv-lines .line-rate")) == 45
+        page.evaluate("() => closeModal()")
+        # the item's own form: blank clears it, 0 stays
+        _visit(page, handled, "#/items")
+        _form(page, handled, f"ItemsPage.showForm({priced})")
+        if os.environ.get("ITEM_SHOT"):
+            page.evaluate("() => document.getElementById('splash')?.remove()")
+            page.screenshot(path=os.environ["ITEM_SHOT"])
+        assert page.input_value('#item-form [name="estimating_rate"]') == "2.5"
+        for typed, kept in (("0", 0), ("", None)):
+            page.fill('#item-form [name="estimating_rate"]', typed)
+            page.evaluate("() => document.getElementById('item-form').requestSubmit()")
+            settle(page, handled)
+            page.wait_for_function(f"() => !({OPEN})()", timeout=5000)
+            got = client.get(f"/api/items/{priced}").json()["estimating_rate"]
+            assert (got if got is None else float(got)) == kept
+            _form(page, handled, f"ItemsPage.showForm({priced})")
+    finally:
+        page.close()

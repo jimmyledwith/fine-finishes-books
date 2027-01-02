@@ -21,11 +21,13 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     browser_fixture,
     company_fixture,
     settle,
+    in_2026,
 )
 
 IDS = "() => [...document.querySelectorAll('#page-content tbody tr')].map(r => Number(r.cells[0].textContent))"
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_sort_is_named_and_kept_and_the_range_narrows_the_list(
     browser, company, books, db_session
 ):

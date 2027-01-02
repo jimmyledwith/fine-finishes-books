@@ -2,17 +2,44 @@ from datetime import date as dt_date, datetime
 from decimal import Decimal
 from typing import Annotated, Optional
 
-from pydantic import BaseModel, BeforeValidator, StringConstraints
+from pydantic import AfterValidator, BaseModel, BeforeValidator, StringConstraints
 from app.schemas.common import NonBlankName, StrictModel, _blank_to_none
 from app.schemas.invoices import RateOut
 
-from app.models.items import ItemType, MovementType
+from app.models.items import ESTIMATING_UNITS, ItemType, MovementType
 
 # An item's code (#445): trimmed, and a blank one is no code, so an empty
 # form field clears it rather than storing "".
 ItemCode = Annotated[
     Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=50)]],
     BeforeValidator(_blank_to_none),
+]
+
+
+def _estimating_rate(v):
+    if v is None:
+        return v
+    if not v.is_finite() or v < 0 or v >= Decimal("1e13"):
+        raise ValueError("An estimating rate is a price of 0 or more.")
+    return v.quantize(Decimal("0.0001"))
+
+
+def _estimating_unit(v):
+    if v is None:
+        return v
+    known = {u.lower(): u for u in ESTIMATING_UNITS}
+    if v.lower() not in known:
+        raise ValueError("Estimating unit must be one of: SF, LF, EA, HR, flat.")
+    return known[v.lower()]
+
+
+# What an estimate line on the item is priced at. Null is not set, and the
+# line uses `rate`, the billing rate; 0 is a price.
+EstimatingRate = Annotated[Optional[Decimal], AfterValidator(_estimating_rate)]
+EstimatingUnit = Annotated[
+    Optional[Annotated[str, StringConstraints(strip_whitespace=True)]],
+    BeforeValidator(_blank_to_none),
+    AfterValidator(_estimating_unit),
 ]
 
 
@@ -26,6 +53,8 @@ class ItemCreate(StrictModel):
     item_type: ItemType
     description: Optional[str] = None
     rate: Decimal = Decimal("0")
+    estimating_rate: EstimatingRate = None
+    estimating_unit: EstimatingUnit = None
     cost: Decimal = Decimal("0")
     income_account_id: Optional[int] = None
     expense_account_id: Optional[int] = None
@@ -54,6 +83,9 @@ class ItemUpdate(StrictModel):
     item_type: Optional[ItemType] = None
     description: Optional[str] = None
     rate: Optional[Decimal] = None
+    # null clears it; left out, unchanged
+    estimating_rate: EstimatingRate = None
+    estimating_unit: EstimatingUnit = None
     cost: Optional[Decimal] = None
     income_account_id: Optional[int] = None
     expense_account_id: Optional[int] = None
@@ -75,6 +107,8 @@ class ItemResponse(BaseModel):
     item_type: ItemType
     description: Optional[str]
     rate: RateOut
+    estimating_rate: Optional[RateOut] = None
+    estimating_unit: Optional[str] = None
     cost: RateOut
     income_account_id: Optional[int]
     expense_account_id: Optional[int]

@@ -2398,7 +2398,8 @@ const App = {
             template: 'items-template.csv',
             columns: 'Name (or Item, Item Name), Code, Type (service, product, material or labor), Description, '
                 + 'Rate (or Price, Sales Price), Cost (or Unit Cost), Income Account (number or name; blank is 4000), ' // literal face: the file's column heading
-                + 'Negative Price (yes for a discount item)',
+                + 'Negative Price (yes for a discount item), '
+                + 'Estimating Rate (blank to estimate at Rate), Estimating Unit (SF, LF, EA, HR or flat)',
         },
         accounts: {
             template: 'chart-of-accounts-template.csv',

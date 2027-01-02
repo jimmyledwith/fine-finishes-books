@@ -52,6 +52,7 @@ from tests.test_theme_contrast import (  # noqa: E402,F401  (the fixtures)
     new_page,
     company_fixture,
     settle,
+    in_2026,
 )
 from tests.splash import NO_SPLASH  # noqa: E402
 
@@ -312,6 +313,7 @@ def _toasts(page):
     )
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_browser_back_from_an_open_report_closes_it(browser, company, books):
     page, handled = _open_at(browser, company, "#/reports")
     try:
@@ -387,6 +389,7 @@ def test_a_drill_down_reached_by_address_alone_goes_forward_to_its_report(
         page.close()
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_a_three_deep_chain_goes_back_twice_through_history_and_keeps_the_preset(
     browser, company, books
 ):
@@ -530,6 +533,7 @@ def test_object_prototype_names_are_not_registered_views(browser, company, books
         page.close()
 
 
+@pytest.mark.usefixtures("in_2026")
 def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, books):
     page, handled = _open_at(
         browser, company, "#/reports/profit-loss?start_date=garbage&end_date=2026-09-30"
@@ -539,13 +543,13 @@ def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, book
         assert "start_date in the address is not a date (garbage)" in _toasts(page)
         assert "end_date" not in _toasts(page)
         assert _hash(page) == (
-            f"#/reports/profit-loss?start_date={dt.date.today().year}-01-01&end_date=2026-09-30"
+            f"#/reports/profit-loss?start_date={dt.date(2026, 12, 31).year}-01-01&end_date=2026-09-30"
         )
         # the From box shows the date the report ran on, not a blank
         # where the box refused "garbage" (NEW-24)
         assert page.evaluate(PERIOD) == {
             "period": "custom",
-            "start": f"{dt.date.today().year}-01-01",
+            "start": f"{dt.date(2026, 12, 31).year}-01-01",
             "end": "2026-09-30",
         }
     finally:
@@ -558,8 +562,10 @@ def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, book
     try:
         page.wait_for_selector("#report-content table")
         assert "as_of_date in the address is not a date (garbage)" in _toasts(page)
-        assert page.input_value("#report-custom-end") == dt.date.today().isoformat()
-        assert _query(_hash(page))["as_of_date"] == dt.date.today().isoformat()
+        assert (
+            page.input_value("#report-custom-end") == dt.date(2026, 12, 31).isoformat()
+        )
+        assert _query(_hash(page))["as_of_date"] == dt.date(2026, 12, 31).isoformat()
     finally:
         page.close()
 
@@ -599,11 +605,11 @@ def test_a_date_in_the_address_that_is_not_one_is_said_so(browser, company, book
         )
         assert "end_date" not in _toasts(page)
         assert _hash(page) == (
-            f"#/reports/profit-loss?start_date={dt.date.today().year}-01-01&end_date=2026-08-31"
+            f"#/reports/profit-loss?start_date={dt.date(2026, 12, 31).year}-01-01&end_date=2026-08-31"
         )
         assert page.evaluate(PERIOD) == {
             "period": "custom",
-            "start": f"{dt.date.today().year}-01-01",
+            "start": f"{dt.date(2026, 12, 31).year}-01-01",
             "end": "2026-08-31",
         }
         # the reader itself: a day a month does not have, a leap day in a

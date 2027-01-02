@@ -378,7 +378,7 @@ def test_the_migration_adds_the_columns_and_walks_back(tmp_path):
     cfg.attributes["database_url"] = "sqlite:///" + db.as_posix()
     script = ScriptDirectory.from_config(cfg)
     assert script.get_revision(REVISION).down_revision == BELOW
-    assert script.get_heads() == ["f6d1a9c3b724"]  # Fine Finishes, over 2.33.6
+    assert script.get_heads() == ["a9d3e7c15f48"]  # Fine Finishes, over 2.33.6
     command.upgrade(cfg, BELOW)  # the step below it
     with sqlite3.connect(db) as conn:
         conn.execute(

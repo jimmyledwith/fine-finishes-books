@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = "d94b7c2e1755"  # 2.33.6's head
 OLD_BASE = "f17c4b9e2a60"  # 2.33.2's head
 OLD_OURS = "e2c5a8d1f930"  # the first Fine Finishes Books build's head
-HEAD = "f6d1a9c3b724"
+OURS_2_33_6 = "f6d1a9c3b724"
+HEAD = "a9d3e7c15f48"  # an item's estimating rate
 
 # what the first build's two migrations did to a file
 FIRST_BUILD = """
@@ -110,7 +111,8 @@ def _sound(db: Path) -> None:
 def test_ours_come_after_2_33_6():
     script = ScriptDirectory.from_config(_cfg(Path("unused.db")))
     assert script.get_heads() == [HEAD]
-    assert script.get_revision(HEAD).down_revision == OLD_OURS
+    assert script.get_revision(HEAD).down_revision == OURS_2_33_6
+    assert script.get_revision(OURS_2_33_6).down_revision == OLD_OURS
     assert script.get_revision(OLD_OURS).down_revision == "d7b3f0a9c254"
     assert script.get_revision("d7b3f0a9c254").down_revision == UPSTREAM
 

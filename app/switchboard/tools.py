@@ -415,7 +415,9 @@ ASK_FIRST = {
         ("name", "item_type"),
         (
             ("Description", ("description",)),
-            ("Rate (sell price)", ("rate",)),
+            ("Billing rate", ("rate",)),
+            ("Estimating rate", ("estimating_rate",)),
+            ("Estimating unit", ("estimating_unit",)),
             ("Cost", ("cost",)),
             ("Income Account", ("income_account_id",)),
             ("Expense or COGS Account", ("expense_account_id",)),

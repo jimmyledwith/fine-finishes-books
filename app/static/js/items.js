@@ -24,6 +24,13 @@ const ItemsPage = {
         return `<div class="qty-below-zero-note" style="font-size:11px; color:var(--text-warning); margin-top:4px;">${count} on hand: more of this item has been sold than received. Enter the receiving bill, or adjust the count.</div>`;
     },
 
+    // What an estimating rate is per (the server's ESTIMATING_UNITS)
+    UNITS: [['SF', 'Square foot (SF)'], ['LF', 'Linear foot (LF)'], ['EA', 'Each (EA)'], ['HR', 'Hour (HR)'], ['flat', 'Flat price']],
+    estimatingText(item) {
+        if (item.estimating_rate == null) return '';
+        return escapeHtml(`${formatCurrency(item.estimating_rate)}${item.estimating_unit ? ` ${item.estimating_unit === 'flat' ? 'flat' : `/ ${item.estimating_unit}`}` : ''}`);
+    },
+
     // ---- items under items ----------------------------------------------------
     _all: [],             // the items in the list as last loaded
     _closed: new Set(),   // items whose sub-items are folded away, this session
@@ -140,7 +147,7 @@ const ItemsPage = {
                 tableId: 'items-table',
                 sort: { id: 'items-list', column: 'name', direction: 'asc', outline: { key: 'name', compare: Outline.compare } },
                 columns: [{ label: 'Name', key: 'name' }, { label: 'Code', key: 'code' }, { label: 'Type', key: 'item_type' }, { label: 'Description', key: 'description' },
-                    { label: 'Rate', cls: 'amount', key: 'rate' }, { label: 'Cost', cls: 'amount', key: 'cost' }, { label: 'Qty on Hand', cls: 'amount', key: 'quantity_on_hand' },
+                    { label: 'Billing rate', cls: 'amount', key: 'rate' }, { label: 'Estimating rate', cls: 'amount', key: 'estimating_rate' }, { label: 'Cost', cls: 'amount', key: 'cost' }, { label: 'Qty on Hand', cls: 'amount', key: 'quantity_on_hand' },
                     ...(reorderOnly ? [{ label: 'Reorder point', cls: 'amount' }, { label: 'Short by', cls: 'amount' }] : []),
                     'Actions'],
                 items,
@@ -171,6 +178,7 @@ const ItemsPage = {
                     <td>${statusBadge(item.item_type)}</td>
                     <td>${escapeHtml(item.description) || ''}</td>
                     <td class="amount">${formatCurrency(item.rate)}</td>
+                    <td class="amount">${ItemsPage.estimatingText(item)}</td>
                     <td class="amount">${formatCurrency(item.cost)}</td>
                     <td class="amount">${qtyCell}</td>${reorderCells}
                     <td class="actions">
@@ -279,8 +287,12 @@ const ItemsPage = {
                         <select name="parent_item_id" id="item-under-sel">${underOpts}</select></div>` : ''}
                     <div class="form-group full-width"><label>Description</label>
                         <textarea name="description">${escapeHtml(item.description || '')}</textarea></div>
-                    <div class="form-group"><label>Rate (sell price)</label>
+                    <div class="form-group"><label>Billing rate ${hint('What an invoice charges for it: a time and material hour, or each one sold.', 'Billing rate')}</label>
                         <input name="rate" type="number" step="0.0001" value="${item.rate}"></div>
+                    <div class="form-group"><label>Estimating rate ${hint('What a new estimate line is priced at. Blank, the estimate uses the billing rate; 0 is a price of nothing. Estimates already saved keep the rates they have.', 'Estimating rate')}</label>
+                        <div style="display:flex; gap:6px;">
+                            <input name="estimating_rate" type="number" step="0.0001" placeholder="Same as billing" value="${item.estimating_rate == null ? '' : Number(item.estimating_rate)}" style="flex:1 1 0%; min-width:0;">
+                            <select name="estimating_unit" data-no-search aria-label="Estimating rate per" style="width:auto;"><option value="">per...</option>${ItemsPage.UNITS.map(([v, label]) => `<option value="${v}"${item.estimating_unit === v ? ' selected' : ''}>${label}</option>`).join('')}</select></div></div>
                     <div class="form-group"><label>Cost</label>
                         <input name="cost" type="number" step="0.0001" value="${item.cost}"></div>
                     <div class="form-group"><label>${T('Income')} Account</label>
@@ -386,6 +398,9 @@ const ItemsPage = {
             item_type: form.item_type.value,
             description: form.description.value,
             rate: parseFloat(form.rate.value) || 0,
+            // blank is not set, which is not 0
+            estimating_rate: form.estimating_rate.value.trim() === '' ? null : Number(form.estimating_rate.value),
+            estimating_unit: form.estimating_unit.value || null,
             cost: parseFloat(form.cost.value) || 0,
             income_account_id: form.income_account_id.value ? parseInt(form.income_account_id.value) : null,
             expense_account_id: form.expense_account_id.value ? parseInt(form.expense_account_id.value) : null,

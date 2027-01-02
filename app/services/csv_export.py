@@ -229,6 +229,8 @@ def export_items(db: Session) -> str:
             "Cost",
             "Taxable",
             "Negative Price",
+            "Estimating Rate",
+            "Estimating Unit",
         ]
     )
     for i in items:
@@ -243,6 +245,8 @@ def export_items(db: Session) -> str:
                 _rate_text(i.cost or 0),
                 i.is_taxable,
                 bool(i.allows_negative_price),
+                _rate_text(i.estimating_rate),
+                i.estimating_unit or "",
             ]
         )
     return output.getvalue()

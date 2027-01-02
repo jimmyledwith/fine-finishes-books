@@ -278,10 +278,10 @@ def test_the_items_csv_carries_the_flag(client):
     _item(client, "Sourdough", rate=8.5)
     exported = client.get("/api/csv/export/items").text.lstrip("﻿")
     rows = [line.split(",") for line in exported.strip().splitlines()]
-    assert rows[0][-2:] == ["Taxable", "Negative Price"]
+    assert rows[0][-4:-2] == ["Taxable", "Negative Price"]
     by_name = {r[1]: r for r in rows[1:]}
-    assert by_name["Loyalty discount"][-1] == "True"
-    assert by_name["Sourdough"][-1] == "False"
+    assert by_name["Loyalty discount"][-3] == "True"
+    assert by_name["Sourdough"][-3] == "False"
 
     r = client.post(
         "/api/csv/import/items",

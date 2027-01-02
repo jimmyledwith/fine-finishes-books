@@ -305,7 +305,7 @@ def test_the_migration_is_the_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(_cfg("unused.db"))
-    assert script.get_heads() == ["f6d1a9c3b724"]  # Fine Finishes, over 2.33.6
+    assert script.get_heads() == ["a9d3e7c15f48"]  # Fine Finishes, over 2.33.6
     assert script.get_revision("a7d4e2c9b315").down_revision == REVISION
     assert script.get_revision(REVISION).down_revision == BELOW
 
