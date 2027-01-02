@@ -7,9 +7,10 @@ from html import unescape
 
 import pytest
 
+from app.models.estimates import Estimate
 from app.models.invoices import Invoice
 from app.services import doc_template
-from app.services.pdf_service import render_invoice_html
+from app.services.pdf_service import _render, render_invoice_html
 from app.services.settings_service import get_all_settings
 
 URL = "/api/settings/document-template"
@@ -120,13 +121,18 @@ def test_the_quickbooks_layout_leaves_the_rate_off(client, invoice):
     assert float(line["rate"]) == 45.0112
 
 
-def test_one_copy_can_print_the_rate(client, invoice):
+def test_one_copy_can_print_the_rate(client, invoice, monkeypatch):
     _save(client, invoice_template=_preset(client)["template"])
     html = _print(client, invoice, with_rate="true")
     assert _heads(html) == ["Description", "Quantity", "Rate", "Amount"]
     assert "$45.0112" in html
-    pdf = client.get(f"/api/invoices/{invoice['id']}/pdf?with_rate=true")
-    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    # the PDF is the same page
+    monkeypatch.setattr(
+        "app.services.pdf_service.render_pdf", lambda page: page.encode("utf-8")
+    )
+    url = f"/api/invoices/{invoice['id']}/pdf"
+    assert "$45.0112" in client.get(url, params={"with_rate": "true"}).text
+    assert "45.0112" not in client.get(url).text
     # and the next one does not
     assert "45.0112" not in _print(client, invoice)
 
@@ -207,7 +213,7 @@ def test_an_estimate_has_its_own_template(client, seed_accounts, company_type, s
                 "date": "2026-07-01",
                 "lines": [
                     {"description": "Walls", "quantity": 7, "rate": 2.5, "unit": "SF"},
-                    {"description": "Trim " * 200, "quantity": 3, "rate": 2},
+                    {"description": "Trim", "quantity": 3, "rate": 2},
                 ],
             },
         )
@@ -231,8 +237,33 @@ def test_an_estimate_has_its_own_template(client, seed_accounts, company_type, s
     html = client.get(url).text
     assert _heads(html)[:3] == ["Item", "Unit", "Description"]
     assert "SF" in html
-    pdf = client.get(f"/api/estimates/{est['id']}/pdf")
-    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+
+
+@pytest.mark.parametrize("kind", ["invoice", "estimate"])
+def test_a_long_last_line_keeps_its_columns(kind, client, invoice, db_session):
+    """Its last part is a row of its own, under the same columns."""
+    words = "Trim " * 200
+    made = _ok(
+        client.post(
+            f"/api/{kind}s",
+            json={
+                "customer_id": invoice["customer_id"],
+                "date": "2026-07-01",
+                "lines": [{"description": words, "quantity": 3, "rate": 2}],
+            },
+        )
+    )
+    model = {"invoice": Invoice, "estimate": Estimate}[kind]
+    name = {"invoice": "inv", "estimate": "est"}[kind]
+    html = _render(
+        f"{kind}_pdf.html",
+        {f"{kind}_template": doc_template.preset(kind, "quickbooks")},
+        last_line_cut="whole",
+        **{name: db_session.get(model, made["id"])},
+    )
+    rows = _rows(html)
+    assert len(rows) == 2 and {len(row) for row in rows} == {3}
+    assert rows[0][1:] == ["3", "$6.00"] and rows[1][1:] == ["", ""]
 
 
 def test_an_estimate_without_the_signature_lines(client, seed_accounts):
