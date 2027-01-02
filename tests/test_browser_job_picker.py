@@ -46,6 +46,7 @@ HARBOR = "Harbor District Events"
 GALA = f"{SALT}: Waterfront Gala"
 FESTIVAL = f"{HARBOR}: Harbor Lights Festival"
 NO_JOB = "— No job —"
+NEW_JOB = "+ New Job"
 
 
 @pytest.fixture(autouse=True)
@@ -149,12 +150,12 @@ def test_the_invoice_form_offers_the_customers_jobs_and_follows_a_change(
         settle(page, handled)
     finally:
         page.close()
-    assert before == [NO_JOB, FESTIVAL, GALA]  # the jobs list's own order
-    assert harbor_list == [NO_JOB, FESTIVAL]
-    assert water == []
+    assert before == [NO_JOB, NEW_JOB, FESTIVAL, GALA]  # the jobs list's own order
+    assert harbor_list == [NO_JOB, NEW_JOB, FESTIVAL]
+    assert water == [NEW_JOB]  # not found: it can be added
     assert chosen == [str(jobs["festival"]), FESTIVAL]
     assert cleared == ["", ""]
-    assert salt_list == [NO_JOB, GALA] and by_keys == [NO_JOB, GALA]
+    assert salt_list == [NO_JOB, NEW_JOB, GALA] and by_keys == [NO_JOB, NEW_JOB, GALA]
     saved = _ok(company.get(f"/api/invoices?customer_id={books['customer']}"))
     newest = max(saved, key=lambda i: i["id"])
     assert newest["job_id"] == jobs["gala"]
@@ -208,9 +209,9 @@ def test_the_estimate_and_sales_receipt_forms_follow_the_customer_too(
         est_salt = _listed(page, job)
     finally:
         page.close()
-    assert est_harbor == [NO_JOB, FESTIVAL]
+    assert est_harbor == [NO_JOB, NEW_JOB, FESTIVAL]
     assert est_cleared == ["", ""]
-    assert est_salt == [NO_JOB, GALA]
+    assert est_salt == [NO_JOB, NEW_JOB, GALA]
 
     page, handled = _form(
         browser, company, "#/sales-receipts", "SalesReceiptsPage.showForm()"
@@ -224,8 +225,8 @@ def test_the_estimate_and_sales_receipt_forms_follow_the_customer_too(
         sr_salt = _listed(page, job)
     finally:
         page.close()
-    assert walk_in == [NO_JOB]
-    assert sr_salt == [NO_JOB, GALA]
+    assert walk_in == [NO_JOB, NEW_JOB]
+    assert sr_salt == [NO_JOB, NEW_JOB, GALA]
 
 
 def _by_job_income(company):

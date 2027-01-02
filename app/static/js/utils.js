@@ -3772,16 +3772,21 @@ const PaymentClass = {
 // customer is cleared. Returns '' when the company has no jobs yet — the
 // field simply doesn't exist.
 // ---------------------------------------------------------------------------
+// A job as the job box lists it
+function jobOptionHtml(j, selectedId) {
+    return `<option value="${j.id}" data-customer="${j.customer_id}" data-taxable="${j.is_taxable === false ? '0' : '1'}"${JobPicker.terms(j)}${JobPicker.nest(j)} ${selectedId === j.id ? 'selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`;
+}
+
 async function jobFormGroupHtml(selectedId, customerSelectId) {
     let jobs = [];
     try { jobs = await API.get('/jobs'); } catch (e) { return ''; }
-    if (!jobs.length) return '';
-    const opts = jobs.map(j =>
-        `<option value="${j.id}" data-customer="${j.customer_id}" data-taxable="${j.is_taxable === false ? '0' : '1'}"${JobPicker.terms(j)}${JobPicker.nest(j)} ${selectedId === j.id ? 'selected' : ''}>${escapeHtml(j.full_name || j.name)}</option>`
-    ).join('');
+    const add = JobQuickAdd.canAdd(customerSelectId);
+    if (!jobs.length && !add) return '';
+    const opts = jobs.map(j => jobOptionHtml(j, selectedId)).join('');
     const bind = customerSelectId ? `data-customer-select="${customerSelectId}"` : '';
+    const had = add && selectedId ? ` data-had="${selectedId}"` : '';
     return `<div class="form-group"><label>${T('Job')}</label>
-        <select name="job_id" ${bind}><option value="">${Terms.text('— No job —')}</option>${opts}</select></div>`;
+        <select name="job_id" ${bind}${had}><option value="">${Terms.text('— No job —')}</option>${add ? JobQuickAdd.option() : ''}${opts}</select>${add ? JobQuickAdd.panel() : ''}</div>`;
 }
 
 // "Interior › Walls" (path_name) as its names, and two of them in outline
@@ -3897,7 +3902,7 @@ const JobPicker = {
         const custSel = document.getElementById(select.dataset.customerSelect);
         const cid = custSel ? (custSel.value || custSel.dataset.blankCustomer || '') : '';
         for (const opt of select.options) {
-            if (!opt.value) continue;
+            if (!opt.value || opt.value === JobQuickAdd.NEW) continue;
             const mine = !cid || (cid !== '__new__' && opt.dataset.customer === cid);
             opt.hidden = !mine;
             opt.disabled = !mine;  // macOS's native menu shows a hidden option; disabled it cannot be picked
@@ -3929,6 +3934,122 @@ const JobPicker = {
     },
 };
 
+// "+ New Job" in the job box of a form that has a customer (estimate, invoice,
+// sales receipt): a small form under the box makes the job for the customer on
+// the form and picks it, as "+ New Customer" does for a customer. The choice
+// itself never reaches the form: the box goes back to the job it had, so
+// nothing on the form takes "__new__" for a job.
+const JobQuickAdd = {
+    NEW: '__new__',
+    // each form's customer box, and how it saves a customer being added there
+    SAVE_CUSTOMER: {
+        'est-customer-select': () => EstimatesPage.saveNewCustomer(),
+        'inv-customer-select': () => InvoicesPage.saveNewCustomer(),
+        'sr-customer-select': () => SalesReceiptsPage.saveNewCustomer(),
+    },
+    // not for a sign-in that can't add a job: the server would refuse it
+    canAdd(customerSelectId) {
+        return !!JobQuickAdd.SAVE_CUSTOMER[customerSelectId]
+            && !(typeof App !== 'undefined' && App && typeof App.isLocked === 'function' && App.isLocked());
+    },
+    option() {
+        return `<option value="${JobQuickAdd.NEW}" data-explicit>+ New ${T('Job')}</option>`;
+    },
+    // empty until it is opened, so a closed one holds no fields to tab to
+    panel() {
+        return '<div class="job-quick-add" style="display:none; margin-top:8px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light);"></div>';
+    },
+    _fields() {
+        const box = 'width:100%; margin-bottom:4px;';
+        return `
+                <div style="font-weight:700; font-size:11px; margin-bottom:6px;">Quick Add ${T('Job')}</div>
+                <input class="jqa-name" maxlength="200" placeholder="Name *" aria-label="${T('Job')} name" aria-required="true" style="${box}">
+                <select class="jqa-under" data-no-search aria-label="Goes under" style="${box}"></select>
+                <input class="jqa-address" placeholder="Site address" aria-label="Site address" style="${box}">
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-sm btn-primary" data-write onclick="JobQuickAdd.save(this)">Save</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="JobQuickAdd.cancel(this)">Cancel</button>
+                </div>`;
+    },
+    _parts(el) {
+        const group = el.closest('.form-group');
+        const select = group.querySelector('select[name="job_id"]');
+        return { box: group.querySelector('.job-quick-add'), select, customer: document.getElementById(select.dataset.customerSelect) };
+    },
+    open(select) {
+        const { box, customer } = JobQuickAdd._parts(select);
+        select.value = select.dataset.had || '';
+        if (!customer || !customer.value) {
+            toast(`Pick the ${T('customer')} first`, 'error');
+            return;
+        }
+        box.innerHTML = JobQuickAdd._fields();
+        JobQuickAdd.fillUnder(select);
+        box.style.display = 'block';
+        setTimeout(() => box.querySelector('.jqa-name').focus(), 0);
+    },
+    // the customer's jobs it can go under, top level first
+    fillUnder(select) {
+        const { box, customer } = JobQuickAdd._parts(select);
+        const under = box.querySelector('.jqa-under');
+        const jobs = [...select.options].filter(o => o.dataset.customer && o.dataset.customer === customer.value
+            && Number(o.dataset.nest || 1) < 5);
+        under.innerHTML = `<option value="">Not under another ${T('job')}</option>` + jobs.map(o =>
+            `<option value="${o.value}">Under ${escapeHtml(o.dataset.path || o.textContent)}</option>`).join('');
+        under.style.display = jobs.length ? '' : 'none';
+    },
+    cancel(el) {
+        const { box, select } = JobQuickAdd._parts(el);
+        JobQuickAdd._close(box);
+        (select.parentElement.querySelector('.cbx-input') || select).focus();
+    },
+    _close(box) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+    },
+    async save(el) {
+        const { box, select, customer } = JobQuickAdd._parts(el);
+        const name = box.querySelector('.jqa-name').value.trim();
+        if (!name) { toast(`${T('Job')} name is required`, 'error'); return null; }
+        if (box.dataset.saving) return null;
+        box.dataset.saving = '1';
+        try {
+            if (customer.value === '__new__') await JobQuickAdd.SAVE_CUSTOMER[customer.id]();
+            // not saved: that form has said why
+            if (customer.value === '__new__') return null;
+            if (!customer.value) { toast(`Pick the ${T('customer')} first`, 'error'); return null; }
+            const under = box.querySelector('.jqa-under').value;
+            const job = await API.post('/jobs', {
+                customer_id: Number(customer.value),
+                parent_job_id: under ? Number(under) : null,
+                name,
+                site_address: box.querySelector('.jqa-address').value.trim() || null,
+                // a job being priced is not won yet; accepting the estimate awards it
+                status: customer.id === 'est-customer-select' ? 'pending' : 'in_progress',
+            });
+            select.insertAdjacentHTML('beforeend', jobOptionHtml(job));
+            JobPicker.sync(select);
+            select.value = String(job.id);
+            JobQuickAdd._close(box);
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+            toast(`${T('Job')} "${job.name}" added`);
+            return job;
+        } catch (err) {
+            toast(err.message, 'error');
+            return null;
+        } finally {
+            delete box.dataset.saving;
+        }
+    },
+    // Enter saves the job, not the form around it; Escape closes the box
+    key(e) {
+        const box = e.target instanceof Element ? e.target.closest('.job-quick-add') : null;
+        if (!box) return;
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); JobQuickAdd.save(box); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); JobQuickAdd.cancel(box); }
+    },
+};
+
 // The select's own focus ran the filter, and the type-ahead box in front of
 // it (combobox.js) never gives it that, so the list was never narrowed
 // (2.22.0 gate, NEW-36). Now: the customer's choice narrows it as it is
@@ -3936,8 +4057,37 @@ const JobPicker = {
 // (The node probes load this file with a bare document.)
 if (typeof document !== 'undefined' && document.body && typeof document.addEventListener === 'function') {
     document.addEventListener('change', (e) => {
-        if (e.target instanceof HTMLSelectElement) JobPicker.boundTo(e.target).forEach(s => JobPicker.sync(s));
+        if (e.target instanceof HTMLSelectElement) {
+            JobPicker.boundTo(e.target).forEach(s => {
+                JobPicker.sync(s);
+                // (a "Goes under" box is bound to the customer too)
+                const box = s.name === 'job_id' && s.closest('.form-group')?.querySelector('.job-quick-add');
+                if (box && box.style.display !== 'none') JobQuickAdd.fillUnder(s);
+            });
+        }
     });
+    // "+ New Job" is taken before anything on the form hears of it
+    document.addEventListener('change', (e) => {
+        const el = e.target;
+        if (!(el instanceof HTMLSelectElement) || el.name !== 'job_id' || !el.dataset.customerSelect) return;
+        if (el.value === JobQuickAdd.NEW) { e.stopImmediatePropagation(); JobQuickAdd.open(el); }
+        else el.dataset.had = el.value;
+    }, true);
+    document.addEventListener('input', (e) => {
+        const el = e.target;
+        if (el instanceof HTMLSelectElement && el.name === 'job_id' && el.value === JobQuickAdd.NEW) e.stopImmediatePropagation();
+    }, true);
+    document.addEventListener('keydown', (e) => JobQuickAdd.key(e), true);
+    // a job typed and not saved would be left off without a word
+    document.addEventListener('submit', (e) => {
+        const form = e.target;
+        const box = form instanceof HTMLFormElement ? form.querySelector('.job-quick-add') : null;
+        if (!box || box.style.display === 'none' || !box.querySelector('.jqa-name').value.trim()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toast(`Save the new ${T('job')}, or cancel it, first`, 'error');
+        box.querySelector('.jqa-name').focus();
+    }, true);
     document.addEventListener('focusin', (e) => {
         const el = e.target;
         if (!(el instanceof Element)) return;
