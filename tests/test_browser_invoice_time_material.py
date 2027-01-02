@@ -1170,3 +1170,98 @@ def test_the_invoice_template_is_chosen_beside_its_sample(
         assert "with_rate=true" in button.get_attribute("onclick")
     finally:
         page.close()
+
+
+def test_a_job_is_added_from_the_estimate_and_the_invoice(
+    browser, company, job, client
+):
+    page, handled = _open(browser, company)
+    JOB = '#modal select[name="job_id"]'
+
+    def jobs(name):
+        return [j for j in client.get("/api/jobs").json() if j["name"] == name]
+
+    def choose(typed):
+        """Type in the job box and take "+ New Job", the list's last row."""
+        box = page.locator("#modal .form-group:has(select[name=job_id]) .cbx-input")
+        box.focus()
+        box.fill(typed)
+        assert "New Job" in page.locator(".cbx-popup li").last.text_content()
+        page.keyboard.press("ArrowUp")
+        page.keyboard.press("Enter")
+        settle(page, handled)
+
+    def estimates():
+        found = client.get("/api/estimates").json()
+        return found["items"] if isinstance(found, dict) else found
+
+    before = {e["id"] for e in estimates()}
+    try:
+        _visit(page, handled, "#/estimates")
+        _form(page, handled, "EstimatesPage.showForm()")
+        # no customer yet: it says so, and the box has no job
+        choose("Sample porch")
+        assert page.locator(".job-quick-add").is_hidden()
+        assert page.input_value(JOB) == ""
+
+        _pick(page, "#est-customer-select", job["customer"])
+        choose("Sample porch")
+        assert page.locator(".job-quick-add").is_visible()
+        # the name typed is carried over, and nothing takes "__new__" for a job
+        assert page.input_value(".jqa-name") == "Sample porch"
+        assert page.input_value(JOB) == ""
+        # the estimate is not saved without the job that was typed
+        page.evaluate("() => document.getElementById('est-form').requestSubmit()")
+        settle(page, handled)
+        assert {e["id"] for e in estimates()} == before
+        page.select_option(".jqa-under", str(job["job"]))
+        page.fill(".jqa-address", "100 Sample Street")
+        page.press(".jqa-address", "Enter")
+        settle(page, handled)
+        (made,) = jobs("Sample porch")
+        assert made["customer_id"] == job["customer"]
+        assert made["parent_job_id"] == job["job"]
+        assert made["site_address"] == "100 Sample Street"
+        assert made["status"] == "pending"
+        assert page.input_value(JOB) == str(made["id"])
+        assert page.locator(".job-quick-add").is_hidden()
+
+        # the same name again is refused, and the box stays open with it
+        choose("Sample porch 2")
+        page.fill(".jqa-name", "Sample porch")
+        page.select_option(".jqa-under", str(job["job"]))
+        page.press(".jqa-name", "Enter")
+        settle(page, handled)
+        assert page.input_value(".jqa-name") == "Sample porch"
+        assert len(jobs("Sample porch")) == 1
+        # cancelled, the estimate keeps the job it had
+        page.press(".jqa-name", "Escape")
+        assert page.input_value(JOB) == str(made["id"])
+
+        # a new customer and the customer's first job, in one go
+        _pick(page, "#est-customer-select", "__new__")
+        page.fill("#est-new-cust-name", "Sample newcomer")
+        choose("Sample deck")
+        page.press(".jqa-name", "Enter")
+        settle(page, handled)
+        (deck,) = jobs("Sample deck")
+        assert deck["customer_name"] == "Sample newcomer"
+        assert page.input_value("#est-customer-select") == str(deck["customer_id"])
+        page.fill("#est-lines tr .line-desc", "Prep and paint")
+        page.fill("#est-lines tr .line-rate", "50")
+        page.evaluate("() => document.getElementById('est-form').requestSubmit()")
+        settle(page, handled)
+        (est,) = [e for e in estimates() if e["id"] not in before]
+        assert est["job_id"] == deck["id"]
+
+        # an invoice's job is under way
+        _visit(page, handled, "#/invoices")
+        _form(page, handled, f"InvoicesPage.showForm(null, {job['customer']})")
+        choose("Sample fence")
+        page.press(".jqa-name", "Enter")
+        settle(page, handled)
+        (fence,) = jobs("Sample fence")
+        assert fence["status"] == "in_progress"
+        assert page.input_value(JOB) == str(fence["id"])
+    finally:
+        page.close()
