@@ -2091,6 +2091,8 @@ a:hover { text-decoration: underline; }
 .check-face-memo input { width: min(420px, 80%); }
 /* the address box of an invoice or an estimate: street, line 2, then city,
    state and ZIP on one row */
+/* beside two rows of boxes, so the next ones fill in next to it */
+.form-grid > .bill-to { grid-row: span 2; }
 .bill-to input { display: block; width: 100%; margin-bottom: 4px; }
 .bill-to .bill-to-city { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 4px; }
 .bill-to .bill-to-city input { min-width: 0; margin-bottom: 0; }
@@ -2748,6 +2750,9 @@ a:hover { text-decoration: underline; }
     border-right: 1px solid #e8ecf0;
     border-bottom: 1px solid #e8ecf0;
 }
+/* a row's boxes, amount and buttons sit on one line, with a tag or a note
+   under one of them (a billed job cost) hanging below it */
+.line-items-table tbody td { vertical-align: baseline; }
 /* the outer edges keep 4px, room for a box's focus ring inside the table's
    scrolling container */
 .line-items-table td:first-child { padding-left: 4px; }
