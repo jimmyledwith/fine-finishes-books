@@ -2093,6 +2093,8 @@ a:hover { text-decoration: underline; }
    state and ZIP on one row */
 /* beside two rows of boxes, so the next ones fill in next to it */
 .form-grid > .bill-to { grid-row: span 2; }
+/* The customer with the job right under it, first on a sales form */
+.form-grid > .customer-job { grid-row: span 2; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .bill-to input { display: block; width: 100%; margin-bottom: 4px; }
 .bill-to .bill-to-city { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 4px; }
 .bill-to .bill-to-city input { min-width: 0; margin-bottom: 0; }

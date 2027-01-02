@@ -1265,3 +1265,32 @@ def test_a_job_is_added_from_the_estimate_and_the_invoice(
         assert page.input_value(JOB) == str(fence["id"])
     finally:
         page.close()
+
+
+def test_the_job_is_right_under_the_customer(browser, company, job, client):
+    page, handled = _open(browser, company)
+    try:
+        for hash_, call, customer in (
+            ("#/estimates", "EstimatesPage.showForm()", "#est-customer-select"),
+            ("#/invoices", "InvoicesPage.showForm()", "#inv-customer-select"),
+            ("#/sales-receipts", "SalesReceiptsPage.showForm()", "#sr-customer-select"),
+        ):
+            _visit(page, handled, hash_)
+            _form(page, handled, call)
+            first, second = page.evaluate(
+                """(customer) => [customer, '#modal select[name="job_id"]'].map(s => {
+                    const r = document.querySelector(s).closest('.form-group').getBoundingClientRect();
+                    return [Math.round(r.left), Math.round(r.top), Math.round(r.bottom)]; })""",
+                customer,
+            )
+            assert second[0] == first[0], hash_
+            assert 0 <= second[1] - first[2] <= 20, (hash_, first, second)
+            # and the next box Tab goes to
+            page.locator(f"#modal .form-group:has({customer}) .cbx-input").focus()
+            page.keyboard.press("Tab")
+            assert page.evaluate(
+                "() => !!document.activeElement.closest('.form-group')"
+                ".querySelector('select[name=job_id]')"
+            ), hash_
+    finally:
+        page.close()

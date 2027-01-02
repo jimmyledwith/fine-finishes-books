@@ -191,6 +191,7 @@ const SalesReceiptsPage = {
             <form id="sales-receipt-form" onsubmit="SalesReceiptsPage.save(event)" data-amount-form>
                 ${ScanHelper.scanRowHtml()}
                 <div class="form-grid">
+                    <div class="customer-job">
                     <div class="form-group"><label>${T('Customer')}</label>
                         <select name="customer_id" id="sr-customer-select" data-blank-customer="${walkInId || '__new__'}" onchange="SalesReceiptsPage.customerSelected(this.value)"><option value="">${walkInLabel}</option><option value="__new__">+ ${T('New Customer')}</option>${custOpts}</select>
                         <div id="sr-new-customer-form" style="display:none; margin-top:8px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light);">
@@ -203,6 +204,7 @@ const SalesReceiptsPage = {
                                 <button type="button" class="btn btn-sm btn-secondary" onclick="SalesReceiptsPage.cancelNewCustomer()">Cancel</button>
                             </div>
                         </div></div>
+                    ${jobGroup}</div>
                     <div class="form-group"><label for="sr-contact-select">Attn:</label>
                         <select name="contact_id" id="sr-contact-select">${SalesReceiptsPage.contactOptions('')}</select></div>
                     <div class="form-group"><label>Date *</label>
@@ -220,7 +222,7 @@ const SalesReceiptsPage = {
                     <div class="form-group"><label>Deposit To</label>
                         <select name="deposit_to_account_id">
                             <option value=""${undeposited ? ' data-choice' : ''}>${blankDeposit}</option>${bankOpts}</select></div>
-                    ${classGroup}${jobGroup}${TaxExempt.switchHtml(false, 'SalesReceiptsPage.recalc()')}
+                    ${classGroup}${TaxExempt.switchHtml(false, 'SalesReceiptsPage.recalc()')}
                     ${currencyFormGroupsHtml(null, null)}
                     <div class="form-group"><label>Sales Tax Rate (%)</label>
                         <input name="tax_rate" type="number" step="0.0001" value="${+((sr.tax_rate || 0) * 100).toFixed(4)}"
