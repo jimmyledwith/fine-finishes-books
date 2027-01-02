@@ -2112,7 +2112,6 @@ a:hover { text-decoration: underline; }
 #invoice-form #tm-table .tm-num { width: 90px; }
 @media screen and (min-width: 1100px) {
     .modal--full .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    #est-lines td:nth-child(2), #bill-lines td:nth-child(3) { width: 26%; }
     #inv-lines td:first-child { width: 18%; }
     #inv-lines td:nth-child(2) { width: 46%; }
     #inv-job-costs .jc-all { width: 50px; }
@@ -2787,9 +2786,13 @@ a:hover { text-decoration: underline; }
 .line-sheet > tbody > tr:nth-child(even) > td { background: rgba(70, 140, 255, 0.13); }
 .line-sheet > tbody.line-sheet-blank > tr > td { background: none; cursor: text; padding: 0; }
 .line-sheet > tbody.line-sheet-blank > tr.line-sheet-odd > td { background: rgba(70, 140, 255, 0.13); }
-.line-sheet > tbody input:not([type="checkbox"]), .line-sheet > tbody select { border-color: transparent; background-color: transparent; box-shadow: none; }
-.line-sheet > tbody tr:hover input:not([type="checkbox"]), .line-sheet > tbody tr:hover select { border-color: var(--input-border); }
-.line-sheet > tbody input:not([type="checkbox"]):focus, .line-sheet > tbody select:focus { border-color: var(--input-border); background-color: var(--input-bg, #fff); }
+.line-sheet > tbody input:not([type="checkbox"]):not(:focus), .line-sheet > tbody select:not(:focus) { border-color: transparent; box-shadow: none; }
+html:not([data-theme="dark"]) .line-sheet > tbody input:not([type="checkbox"]):not(:focus), html:not([data-theme="dark"]) .line-sheet > tbody select:not(:focus) { background-color: transparent; }
+.line-sheet > tbody tr:hover input:not([type="checkbox"]):not(:focus), .line-sheet > tbody tr:hover select:not(:focus) { border-color: var(--input-border); }
+/* the words a line is known by take the width a large window has to give */
+@media screen and (min-width: 1700px) {
+    #est-lines td:nth-child(2), #bill-lines td:nth-child(3) { width: 26%; }
+}
 .line-items-table .col-qty    { width: 60px; }
 .line-items-table .col-rate   { width: 80px; }
 .line-items-table .col-amount { width: 80px; text-align: right; white-space: nowrap; }

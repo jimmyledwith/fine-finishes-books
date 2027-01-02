@@ -100,6 +100,8 @@ const LineSheet = {
         const row = e.target.closest('tr');
         if (!row || row.dataset.sheetStarted === undefined) return;
         setTimeout(() => {
+            // not under a mouse press: the button pressed must not move
+            if (typeof LineDesc !== 'undefined' && LineDesc._pressing) { setTimeout(() => LineSheet._left(tbody, { target: row }), 50); return; }
             if (!document.hasFocus() || !row.isConnected || row.contains(document.activeElement)) return;
             LineSheet._drop(tbody, row);
         }, 0);
