@@ -3955,10 +3955,13 @@ const JobQuickAdd = {
     option() {
         return `<option value="${JobQuickAdd.NEW}" data-explicit>+ New ${T('Job')}</option>`;
     },
+    // empty until it is opened, so a closed one holds no fields to tab to
     panel() {
+        return '<div class="job-quick-add" style="display:none; margin-top:8px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light);"></div>';
+    },
+    _fields() {
         const box = 'width:100%; margin-bottom:4px;';
         return `
-            <div class="job-quick-add" style="display:none; margin-top:8px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; background:var(--primary-light);">
                 <div style="font-weight:700; font-size:11px; margin-bottom:6px;">Quick Add ${T('Job')}</div>
                 <input class="jqa-name" maxlength="200" placeholder="Name *" aria-label="${T('Job')} name" aria-required="true" style="${box}">
                 <select class="jqa-under" data-no-search aria-label="Goes under" style="${box}"></select>
@@ -3966,8 +3969,7 @@ const JobQuickAdd = {
                 <div style="display:flex; gap:6px;">
                     <button type="button" class="btn btn-sm btn-primary" data-write onclick="JobQuickAdd.save(this)">Save</button>
                     <button type="button" class="btn btn-sm btn-secondary" onclick="JobQuickAdd.cancel(this)">Cancel</button>
-                </div>
-            </div>`;
+                </div>`;
     },
     _parts(el) {
         const group = el.closest('.form-group');
@@ -3981,6 +3983,7 @@ const JobQuickAdd = {
             toast(`Pick the ${T('customer')} first`, 'error');
             return;
         }
+        box.innerHTML = JobQuickAdd._fields();
         JobQuickAdd.fillUnder(select);
         box.style.display = 'block';
         setTimeout(() => box.querySelector('.jqa-name').focus(), 0);
@@ -4002,7 +4005,7 @@ const JobQuickAdd = {
     },
     _close(box) {
         box.style.display = 'none';
-        box.querySelectorAll('input').forEach(i => { i.value = ''; });
+        box.innerHTML = '';
     },
     async save(el) {
         const { box, select, customer } = JobQuickAdd._parts(el);
@@ -4057,7 +4060,8 @@ if (typeof document !== 'undefined' && document.body && typeof document.addEvent
         if (e.target instanceof HTMLSelectElement) {
             JobPicker.boundTo(e.target).forEach(s => {
                 JobPicker.sync(s);
-                const { box } = JobQuickAdd._parts(s);
+                // (a "Goes under" box is bound to the customer too)
+                const box = s.name === 'job_id' && s.closest('.form-group')?.querySelector('.job-quick-add');
                 if (box && box.style.display !== 'none') JobQuickAdd.fillUnder(s);
             });
         }
