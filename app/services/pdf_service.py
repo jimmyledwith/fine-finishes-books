@@ -13,7 +13,7 @@ from typing import NamedTuple
 from jinja2 import Environment, Template, pass_context
 
 from app import EDITION_NAME, EDITION_YEAR
-from app.services import local_templates
+from app.services import doc_template, local_templates
 
 TEMPLATE_DIR = Path(__file__).parent.parent / "templates"
 
@@ -1279,6 +1279,11 @@ def _render(template_name: str, company_settings: dict, **context) -> str:
     context.setdefault("paper_size", paper_size_of(company_settings))
     # how big the logo prints, from the setting (invoice_logo_size)
     context.setdefault("logo_size", logo_size_of(company_settings))
+    # which columns and lines print (Settings, Invoice Template)
+    for kind in ("invoice", "estimate"):
+        if template_name == f"{kind}_pdf.html":
+            context["layout"] = doc_template.for_print(kind, company_settings)
+            context["plain_layout"] = doc_template.for_print(kind, None)
     terms = terms_for(company_settings)
     if "last_line_cut" in context:
         return template.render(company=company_settings, terms=terms, **context)
@@ -1347,18 +1352,24 @@ def invoice_totals_discounts(invoice, taken=None, db=None) -> dict:
     return {"line_discount": line_discount, "early_discount": early}
 
 
-def _nested_job_path(db, invoice) -> str:
-    """The area an invoice bills ("100 Sample St \u203a Exterior"), when its
-    job is under another job; else nothing, and the page is as it was."""
+def _invoice_job_names(db, invoice) -> dict:
+    """``job_name``, the invoice's job with the jobs above it, and
+    ``job_path``, the same only when the job is an area under another one
+    ("100 Sample St \u203a Exterior"). Settings, Invoice Template, says
+    which of them prints; the standard layout prints the area alone."""
     from app.models.jobs import Job
 
     job_id = getattr(invoice, "job_id", None)
     job = db.get(Job, job_id) if db is not None and job_id else None
-    return job.path_name if job is not None and job.parent_job_id else ""
+    if job is None:
+        return {"job_name": "", "job_path": ""}
+    name = job.path_name
+    return {"job_name": name, "job_path": name if job.parent_job_id else ""}
 
 
-def render_invoice_html(invoice, company_settings: dict) -> str:
-    """Use the same invoice face and logo preference for PDF and Print."""
+def render_invoice_html(invoice, company_settings: dict, job_names=None) -> str:
+    """Use the same invoice face and logo preference for PDF and Print.
+    ``job_names`` stands in for the saved job's, on the Settings sample."""
     from sqlalchemy.orm import object_session
 
     from app.services.donor_documents import invoice_pdf_context
@@ -1381,7 +1392,7 @@ def render_invoice_html(invoice, company_settings: dict) -> str:
         inv=invoice,
         release_only=invoice_is_release_only(invoice),
         pay_application_number=number,
-        job_path=_nested_job_path(_db, invoice),
+        **(job_names or _invoice_job_names(_db, invoice)),
         # what a line-less pay application invoice bills, in place of an
         # empty table (#815)
         retainage_lines=invoice_retainage_lines(invoice, number),

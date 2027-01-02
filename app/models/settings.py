@@ -144,6 +144,10 @@ DEFAULT_SETTINGS = {
     "estimate_next_number": "1001",
     "invoice_notes": "Thank you for your business.",
     "invoice_footer": "",
+    # What an invoice and an estimate print, as JSON of what differs from the
+    # standard layout (app/services/doc_template.py). Empty is the standard.
+    "invoice_template": "",
+    "estimate_template": "",
     # Giving statements (#415, nonprofit mode): the ministry's own footer on
     # the year-end statement (its address, website, EIN, a verse) replaces the
     # old product footer. Plain text with line breaks, escaped on the page;

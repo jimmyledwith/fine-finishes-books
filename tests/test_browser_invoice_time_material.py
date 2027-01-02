@@ -1095,3 +1095,75 @@ def test_a_rows_boxes_line_up_with_a_tag_under_one_of_them(
                 page.screenshot(path=f"/tmp/row_{name}.png")
     finally:
         page.close()
+
+
+def test_the_invoice_template_is_chosen_beside_its_sample(
+    browser, company, job, client
+):
+    made = _ok(
+        company.post(
+            "/api/invoices",
+            json={
+                "customer_id": job["customer"],
+                "date": "2026-07-01",
+                "lines": [{"description": "Clean up", "quantity": 7, "rate": 45}],
+            },
+        )
+    )
+    page, handled = _open(browser, company)
+
+    def heads():
+        sample = page.frame_locator("#doc-template-sample")
+        return sample.locator("table.line-items > thead th").all_text_contents()
+
+    def until(wanted):
+        for _ in range(50):
+            settle(page, handled)
+            if heads() == wanted:
+                return
+            page.wait_for_timeout(100)
+        assert heads() == wanted
+
+    try:
+        _visit(page, handled, "#/settings")
+        page.evaluate(
+            "() => document.getElementById('settings-doc-template').hidden = false"
+        )
+        page.wait_for_selector("#doc-col-rate", state="attached")
+        until(["Description", "Qty", "Rate", "Amount"])
+        assert page.evaluate("() => SettingsPage.isDirty()") is False
+        page.evaluate("() => SettingsPage.useDocTemplate('quickbooks')")
+        until(["Description", "Quantity", "Amount"])
+        assert page.evaluate("() => SettingsPage.isDirty()") is True
+        assert not page.is_checked("#invoice-show-amount-due")
+        # a column ticked on comes in before Amount, and moves by its arrows
+        _tick(page, "#doc-col-item", True)
+        until(["Description", "Quantity", "Item", "Amount"])
+        for _ in range(2):
+            page.evaluate("() => SettingsPage.moveDocColumn('item', -1)")
+            settle(page, handled)
+        until(["Item", "Description", "Quantity", "Amount"])
+        # a heading is typed, and the box keeps the place being typed in
+        page.evaluate(
+            """() => { const el = document.getElementById('doc-col-title-quantity');
+                el.value = 'How many'; el.dispatchEvent(new Event('input', {bubbles: true})); }"""
+        )
+        until(["Item", "Description", "How many", "Amount"])
+        _tick(page, "#doc-col-item", False)
+        until(["Description", "How many", "Amount"])
+        # the estimate has its own, untouched
+        page.evaluate("() => SettingsPage.showDocTemplate('estimate')")
+        until(["Description", "Qty", "Rate", "Amount"])
+        page.evaluate("() => document.getElementById('settings-form').requestSubmit()")
+        settle(page, handled)
+        saved = client.get("/api/settings").json()
+        assert '"title":"How many"' in saved["invoice_template"]
+        assert saved["estimate_template"] == ""
+        assert saved["invoice_show_amount_due"] == "false"
+        # the invoice offers a copy with the rate on it
+        _visit(page, handled, "#/invoices")
+        page.evaluate(f"async () => {{ await InvoicesPage.view({made['id']}); }}")
+        button = page.locator("button", has_text="Save PDF with Rate")
+        assert "with_rate=true" in button.get_attribute("onclick")
+    finally:
+        page.close()

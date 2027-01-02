@@ -10,6 +10,7 @@ from datetime import date
 import hashlib
 import json
 import re
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.encoders import jsonable_encoder
@@ -1338,6 +1339,55 @@ def put_bank_check_details(
     """Save a bank account's details for blank check stock (#739)."""
     _check_bank_account(db, account_id)
     return bank_check_details.save(db, account_id, data.model_dump(exclude_unset=True))
+
+
+# ----- what an invoice and an estimate print (Invoice Template) --------------
+
+
+@router.get("/document-template")
+def document_template(
+    kind: Literal["invoice", "estimate"],
+    template: Optional[str] = None,
+    preset: Optional[Literal["standard", "quickbooks"]] = None,
+    footer: Optional[str] = None,
+    show_amount_due: Optional[bool] = None,
+    db: Session = Depends(get_db),
+):
+    """What a printed invoice or estimate carries, and a sample of it.
+
+    ``template`` is the form's, saved or not, checked as saving it would be;
+    ``preset`` is a ready-made one instead ("quickbooks" prints Description,
+    Quantity and Amount); with neither, it is the saved one. Answers
+    ``template`` (the setting to save), ``layout`` (every column and line,
+    with its heading and whether it prints) and ``html`` (the sample, with
+    the ``footer`` and the Amount Due box the form has). Nothing is stored."""
+    from app.services import doc_template
+    from app.services.doc_template_sample import sample_html
+
+    company = dict(get_all_settings(db))
+    key = f"{kind}_template"
+    if preset:
+        company[key] = doc_template.preset(kind, preset)
+    elif template is not None:
+        try:
+            company[key] = clean_setting_value(key, template)
+        except SettingValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+    if footer is not None:
+        company["invoice_footer"] = footer
+    if show_amount_due is not None:
+        company["invoice_show_amount_due"] = "true" if show_amount_due else "false"
+    try:
+        layout = doc_template.full(kind, company.get(key))
+    except doc_template.TemplateError:
+        # prints as the standard layout, so that is what the page shows
+        company[key] = ""
+        layout = doc_template.full(kind, "")
+    return {
+        "template": company.get(key) or "",
+        "layout": layout,
+        "html": sample_html(kind, company),
+    }
 
 
 # ----- the deposit slip layout as a file (#1010) ----------------------------

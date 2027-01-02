@@ -34,12 +34,17 @@ class _EmailInvoiceRequest(StrictModel):
 
 
 @router.get("/{invoice_id}/pdf")
-def invoice_pdf(invoice_id: int, db: Session = Depends(get_db)):
-    """Generate the invoice PDF."""
+def invoice_pdf(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    with_rate: bool = False,
+):
+    """Generate the invoice PDF. ``with_rate`` prints the Rate column on this
+    copy when the invoice template leaves it off."""
     inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    company = get_settings(db)
+    company = {**get_settings(db), "print_with_rate": with_rate}
     pdf_bytes = generate_invoice_pdf(inv, company)
     doc_kind = invoice_doc_kind(inv, terms_for(company))
     return Response(
@@ -54,12 +59,16 @@ def invoice_pdf(invoice_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{invoice_id}/print-preview")
-def invoice_print_preview(invoice_id: int, db: Session = Depends(get_db)):
+def invoice_print_preview(
+    invoice_id: int,
+    db: Session = Depends(get_db),
+    with_rate: bool = False,
+):
     """Render invoice as HTML page for browser print dialog (window.print())"""
     inv = db.query(Invoice).filter(Invoice.id == invoice_id).first()
     if not inv:
         raise HTTPException(status_code=404, detail="Invoice not found")
-    company = get_settings(db)
+    company = {**get_settings(db), "print_with_rate": with_rate}
     from fastapi.responses import HTMLResponse
 
     # The PDF's own renderer, so the printed page and the saved PDF share

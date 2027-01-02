@@ -3,6 +3,8 @@
 <head>
     {% set kind = doc_kind if doc_kind is defined else ('SalesReceipt' if inv.is_sales_receipt else 'Invoice') %}
     {% set nonprofit = kind in ('DonationReceipt', 'Pledge') %}
+    {# What prints, from Settings, Invoice Template; a nonprofit's receipt and pledge keep their own layout. #}
+    {% set tpl = plain_layout if nonprofit else layout %}
     {# A foreign-currency document prints its ISO code on every amount ("EUR 850.00"). #}
     {% set cur = document_currency_code(inv, company) %}
     {# The printed face is literal — the screen vocabulary (Invoice -> Pledge) must not leak onto a program-fee invoice. #}
@@ -109,16 +111,17 @@
             </div>
         </div>
         <div class="invoice-title">
-            <h1>{% if kind == 'DonationReceipt' %}DONATION RECEIPT{% elif kind == 'Pledge' %}PLEDGE{% elif kind == 'SalesReceipt' %}SALES RECEIPT{% else %}INVOICE{% endif %}{% if inv.status == 'void' %} <span class="void">VOID</span>{% endif %}</h1>
+            <h1>{% if kind == 'DonationReceipt' %}DONATION RECEIPT{% elif kind == 'Pledge' %}PLEDGE{% elif kind == 'SalesReceipt' %}SALES RECEIPT{% else %}{{ tpl.title }}{% endif %}{% if inv.status == 'void' %} <span class="void">VOID</span>{% endif %}</h1>
             <div class="invoice-number">#{{ inv.invoice_number }}</div>
             <table class="meta-table">
                 <tr><th scope="row">{% if kind == 'DonationReceipt' %}Date of contribution:{% elif kind == 'Pledge' %}Pledge date:{% else %}Date:{% endif %}</th><td>{{ inv.date | fdate }}</td></tr>
                 {# A sales receipt is paid at the time of sale: no due date, no terms. #}
                 {% if not inv.is_sales_receipt %}
-                <tr><th scope="row">{% if kind == 'Pledge' %}Due:{% else %}Due Date:{% endif %}</th><td>{{ inv.due_date | fdate }}</td></tr>
-                {% if kind != 'Pledge' and inv.terms %}<tr><th scope="row">Terms:</th><td class="text">{{ inv.terms }}</td></tr>{% endif %}
+                {% if tpl.on.due_date %}<tr><th scope="row">{% if kind == 'Pledge' %}Due:{% else %}{{ tpl.label.due_date }}:{% endif %}</th><td>{{ inv.due_date | fdate }}</td></tr>{% endif %}
+                {% if kind != 'Pledge' and inv.terms and tpl.on.terms %}<tr><th scope="row">{{ tpl.label.terms }}:</th><td class="text">{{ inv.terms }}</td></tr>{% endif %}
                 {% endif %}
-                {% if inv.po_number %}<tr><th scope="row">{{ po_label or "PO #" }}:</th><td class="po">{{ inv.po_number }}</td></tr>{% endif %}
+                {% if inv.po_number and tpl.on.po_number %}<tr><th scope="row">{{ tpl.label.po_number if not tpl.standard.po_number else (po_label or "PO #") }}:</th><td class="po">{{ inv.po_number }}</td></tr>{% endif %}
+                {% if job_name and tpl.on.job %}<tr><th scope="row">{{ terms('Job') if tpl.standard.job else tpl.label.job }}:</th><td class="po">{{ job_name }}</td></tr>{% endif %}
             </table>
         </div>
     </div>
@@ -152,9 +155,11 @@
                    from invoice_pdf_context: the billed customer's, the parent's when
                    the invoice was billed to the parent, #638), a customer abroad theirs. #}
                 {% if inv.bill_address1 or bill_city %}{% set bill_country = country_line(bill_to_country if bill_to_country is defined else (inv.customer.bill_country if inv.customer else None)) %}{% if bill_country %}{{ bill_country }}<br>{% endif %}{% endif %}
-                {% if bill_to_for %}For: {{ bill_to_for }}{% if job_path %}<br>{% endif %}{% endif %}
+                {# printed once: with the job in the row under the title, not here too #}
+                {% set area = job_path if tpl.on.area and not tpl.on.job else '' %}
+                {% if bill_to_for %}For: {{ bill_to_for }}{% if area %}<br>{% endif %}{% endif %}
                 {# The area an invoice bills, when its job is under another job #}
-                {% if job_path %}{{ terms('Job') }}: {{ job_path }}{% endif %}
+                {% if area %}{{ terms('Job') if tpl.standard.area else tpl.label.area }}: {{ area }}{% endif %}
             </div>
         </div>
         {% if inv.ship_address1 and not nonprofit %}
@@ -181,13 +186,13 @@
         <div class="amount-due-box">
             <div class="amount-due-label">{% if kind == 'Pledge' %}Balance{% else %}Amount Due{% endif %}</div>
             <div class="amount-due-value">{{ (inv.balance_due or 0) | currency(cur) }}</div>
-            {% if inv.due_date %}<div class="amount-due-date">Due {{ inv.due_date | fdate }}</div>{% endif %}
+            {% if inv.due_date and tpl.on.due_date %}<div class="amount-due-date">Due {{ inv.due_date | fdate }}</div>{% endif %}
         </div>
         {% endif %}
     </div>
 
     <table class="line-items">
-        <thead><tr><th>Description</th><th class="r" style="width:60px;">Qty</th><th class="r" style="width:80px;">Rate</th><th class="r" style="width:80px;">Amount</th></tr></thead>
+        <thead><tr>{% for c in tpl.columns %}<th{% if c.width %}{% if c.key == 'item' %} style="width:{{ c.width }}px;"{% else %} class="r" style="width:{{ c.width }}px;"{% endif %}{% endif %}>{{ c.title }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% set rl = retainage_lines or [] %}
         {#- What is short stays in the last group (#1045): a last line with a long
@@ -206,12 +211,21 @@
             {%- set titled = line.description and not line.item_id and not line.rate and not line.amount %}
             {%- set untaxed %}{% if not titled and inv.tax_amount and not line.is_taxable and not nonprofit %} <span style="font-size:8px;color:#666;">(non-taxable)</span>{% endif %}{% endset %}
             <tr{% if loop.index is even or cut %} class="{{ ['alt' if loop.index is even, 'row-head' if cut, 'joined' if d_end] | select | join(' ') }}"{% endif %}{% if cut %} data-last-line{% endif %}>
+                {% for c in tpl.columns %}
+                {% if c.key == 'description' %}
                 <td>{% if titled %}<strong>{{ d_head | desc }}</strong>{% else %}{{ d_head | desc }}{% endif %}{% if not d_end %}{{ untaxed }}{% endif %}</td>
+                {% elif c.key == 'item' %}
+                <td>{{ (line.item.path_name if line.item else '') | desc }}</td>
+                {% elif c.key == 'quantity' %}
                 <td class="r">{% if not titled %}{{ line.quantity | qty }}{% endif %}</td>
+                {% elif c.key == 'rate' %}
                 <td class="r">{% if not titled %}{{ line.rate | rate(cur) }}{% endif %}</td>
+                {% else %}
                 <td class="r">{% if not titled %}{{ line.amount | currency(cur) }}{% endif %}</td>
+                {% endif %}
+                {% endfor %}
             </tr>
-            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end"><td>{{ d_end | desc }}{% if d_end %}{{ untaxed }}{% endif %}</td><td colspan="3"></td></tr>{% endif %}
+            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if loop.index is even %}alt {% endif %}row-end">{% for c in tpl.columns %}<td>{% if c.key == 'description' %}{{ d_end | desc }}{% if d_end %}{{ untaxed }}{% endif %}{% endif %}</td>{% endfor %}</tr>{% endif %}
         {% endfor %}
         {# A pay application's invoice with no lines (#751, #815): the release,
            the retainage a lower percent gives back, or holds, named as its
@@ -222,15 +236,22 @@
             {%- set even = (loop.index + (inv.lines|length)) is even %}
             {%- set d_head, d_end = line_cut(row.description) if cut else (row.description, '') %}
             <tr{% if even or cut %} class="{{ ['alt' if even, 'row-head' if cut, 'joined' if d_end] | select | join(' ') }}"{% endif %}{% if cut %} data-last-line{% endif %}>
+                {% for c in tpl.columns %}
+                {% if c.key == 'description' %}
                 <td>{{ d_head | desc }}</td>
+                {% elif c.key == 'item' %}
+                <td></td>
+                {% elif c.key == 'quantity' %}
                 <td class="r">1</td>
+                {% else %}
                 <td class="r">{{ row.amount | currency(cur) }}</td>
-                <td class="r">{{ row.amount | currency(cur) }}</td>
+                {% endif %}
+                {% endfor %}
             </tr>
-            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if even %}alt {% endif %}row-end"><td>{{ d_end | desc }}</td><td colspan="3"></td></tr>{% endif %}
+            {% if cut %}</tbody><tbody class="doc-tail"><tr class="{% if even %}alt {% endif %}row-end">{% for c in tpl.columns %}<td>{% if c.key == 'description' %}{{ d_end | desc }}{% endif %}</td>{% endfor %}</tr>{% endif %}
         {% endfor %}
         {% if not inv.lines and not rl %}</tbody><tbody class="doc-tail">{% endif %}
-        <tr class="doc-end"><td colspan="4">
+        <tr class="doc-end"><td colspan="{{ tpl.columns | length }}">
 
     {% set lineless = (retainage_lines or []) | length > 0 %}
     <div class="totals">
@@ -240,10 +261,11 @@
             {# Discount lines (#1009): Subtotal is the amount before them, the
                Discount row takes them off, so Subtotal - Discount + Tax = Total. #}
             {% if line_discount %}
-            <tr><td class="label">Subtotal</td><td class="r">{{ (inv.subtotal + line_discount) | currency(cur) }}</td></tr>
+            <tr><td class="label">{{ tpl.label.subtotal }}</td><td class="r">{{ (inv.subtotal + line_discount) | currency(cur) }}</td></tr>
             <tr><td class="label">Discount</td><td class="r">-{{ line_discount | currency(cur) }}</td></tr>
-            {% else %}
-            <tr><td class="label">Subtotal</td><td class="r">{{ inv.subtotal | currency(cur) }}</td></tr>
+            {% elif tpl.on.subtotal or (inv.tax_amount and inv.tax_amount != 0) %}
+            {# (left off by the template, it still prints over a tax row, which needs it) #}
+            <tr><td class="label">{{ tpl.label.subtotal }}</td><td class="r">{{ inv.subtotal | currency(cur) }}</td></tr>
             {% endif %}
             {% if inv.tax_amount and inv.tax_amount != 0 %}
             <tr><td class="label">Tax ({{ inv.tax_rate | tax_percent }}%)</td><td class="r">{{ inv.tax_amount | currency(cur) }}</td></tr>
@@ -270,14 +292,14 @@
             {% if inv.is_sales_receipt %}
             {# Paid at the time of sale — no balance line on a receipt. #}
             <tr><td class="label">{% if nonprofit %}Received{% else %}Paid{% endif %}</td><td class="r">{{ inv.amount_paid | currency(cur) }}</td></tr>
-            {% elif inv.amount_paid and inv.amount_paid != 0 %}
+            {% elif (inv.amount_paid and inv.amount_paid != 0) or (tpl.on.payments and not lineless and inv.status != 'void') %}
             {# An early-payment discount taken (#1009) is its own row, not part of
                Paid: Total - Early-payment discount - Paid = Balance Due. #}
             {% if early_discount %}
             <tr><td class="label">Early-payment discount</td><td class="r">-{{ early_discount | currency(cur) }}</td></tr>
             {% endif %}
-            {% if inv.amount_paid - early_discount != 0 %}
-            <tr><td class="label">{% if nonprofit %}Received{% else %}Paid{% endif %}</td><td class="r">{{ (inv.amount_paid - early_discount) | currency(cur) }}</td></tr>
+            {% if (inv.amount_paid or 0) - (early_discount or 0) != 0 or tpl.on.payments %}
+            <tr><td class="label">{% if nonprofit %}Received{% else %}{{ tpl.label.payments }}{% endif %}</td><td class="r">{{ ((inv.amount_paid or 0) - (early_discount or 0)) | currency(cur) }}</td></tr>
             {% endif %}
             <tr><td class="label grand">{% if kind == 'Pledge' %}Balance{% else %}Balance Due{% endif %}</td><td class="r grand">{{ inv.balance_due | currency(cur) }}</td></tr>
             {% endif %}
@@ -314,7 +336,7 @@
 
     {# Settings -> Invoice footer, drawn once at the end of the document, after the totals (#1030). #}
     {% if not long_notes %}
-    <div class="footer">{% if company.invoice_footer %}<div class="invoice-footer">{{ company.invoice_footer }}</div>{% endif %}Generated by {{ product_name }}</div>
+    <div class="footer">{% if company.invoice_footer %}<div class="invoice-footer">{{ company.invoice_footer }}</div>{% endif %}{% if tpl.on.generated_by %}Generated by {{ product_name }}{% endif %}</div>
     {% endif %}
         </td></tr>
         </tbody>
@@ -324,7 +346,7 @@
     {% set n_head, n_end = tail_split(inv.notes) %}
     <div class="notes"><strong>Notes:</strong> {{ n_head }}</div>
     <div class="doc-close"><div class="notes notes-end">{{ n_end }}</div>
-    <div class="footer">{% if company.invoice_footer %}<div class="invoice-footer">{{ company.invoice_footer }}</div>{% endif %}Generated by {{ product_name }}</div></div>
+    <div class="footer">{% if company.invoice_footer %}<div class="invoice-footer">{{ company.invoice_footer }}</div>{% endif %}{% if tpl.on.generated_by %}Generated by {{ product_name }}{% endif %}</div></div>
     {% endif %}
 </body>
 </html>

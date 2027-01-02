@@ -1042,6 +1042,13 @@ def clean_setting_value(key: str, value) -> str:
         return _clean_deposit_account_ids(value, text)
     if key == "customer_deposit_account_ids":
         return _clean_deposit_account_ids(value, text, _CUSTOMER_DEPOSIT_IDS_WANTED)
+    if key in ("invoice_template", "estimate_template"):
+        from app.services import doc_template
+
+        try:
+            return doc_template.clean(key.split("_")[0], text)
+        except doc_template.TemplateError as e:
+            raise SettingValueError(str(e)) from e
     if key == "check_field_layout":
         return _clean_check_field_layout(value, text)
     if key == "deposit_slip_layout":
